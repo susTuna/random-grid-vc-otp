@@ -16,16 +16,16 @@ _SSIM_KERNEL = _gaussian_kernel_1d(11, 1.5)
 def _gaussian_blur(arr: np.ndarray) -> np.ndarray:
     """Separable 11x11 Gaussian filter (sigma=1.5) with reflect padding per Wang et al. (2004)."""
     pad = len(_SSIM_KERNEL) // 2
+    h, w = arr.shape
     padded_x = np.pad(arr, ((0, 0), (pad, pad)), mode="reflect")
-    horiz = sum(
-        w * padded_x[:, i : i + arr.shape[1]]
-        for i, w in enumerate(_SSIM_KERNEL)
-    )
+    horiz = np.zeros((h, w), dtype=np.float64)
+    for i, weight in enumerate(_SSIM_KERNEL):
+        horiz += weight * padded_x[:, i : i + w]
     padded_y = np.pad(horiz, ((pad, pad), (0, 0)), mode="reflect")
-    return sum(
-        w * padded_y[i : i + arr.shape[0], :]
-        for i, w in enumerate(_SSIM_KERNEL)
-    )
+    out = np.zeros((h, w), dtype=np.float64)
+    for i, weight in enumerate(_SSIM_KERNEL):
+        out += weight * padded_y[i : i + h, :]
+    return out
 
 
 def black_ratio(img: np.ndarray) -> float:
@@ -56,11 +56,67 @@ def match_secret_shape(secret: np.ndarray, target_shape: tuple[int, int]) -> np.
 def relative_contrast(secret: np.ndarray, stacked: np.ndarray) -> float:
     """Shyu (2007) relative contrast alpha = (T(W) - T(B)) / (1 + T(B))."""
     ref = match_secret_shape(secret, stacked.shape)
-    white_mask = ref == 0
-    black_mask = ref == 1
-    t_white = float(np.mean(1.0 - stacked[white_mask]))
-    t_black = float(np.mean(1.0 - stacked[black_mask]))
+    t_white = float(np.mean(1.0 - stacked[ref == 0]))
+    t_black = float(np.mean(1.0 - stacked[ref == 1]))
     return (t_white - t_black) / (1.0 + t_black)
+
+
+def wcag_luminance_ratio(secret: np.ndarray, stacked: np.ndarray) -> float:
+    """Spatially averaged W3C WCAG luminance contrast ratio (L_w + 0.05) / (L_b + 0.05)."""
+    ref = match_secret_shape(secret, stacked.shape)
+    t_white = float(np.mean(1.0 - stacked[ref == 0]))
+    t_black = float(np.mean(1.0 - stacked[ref == 1]))
+    hi = max(t_white, t_black)
+    lo = min(t_white, t_black)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def clopper_pearson_ci(successes: int, total: int, confidence: float = 0.95) -> tuple[float, float]:
+    """Exact two-sided Clopper-Pearson binomial confidence interval via log-space bisection."""
+    if total <= 0:
+        raise ValueError("total must be positive")
+    tail = (1.0 - confidence) / 2.0
+    lg_n1 = math.lgamma(total + 1)
+
+    def _pmf(p: float, i: int) -> float:
+        if p <= 0.0:
+            return 1.0 if i == 0 else 0.0
+        if p >= 1.0:
+            return 1.0 if i == total else 0.0
+        log_c = lg_n1 - math.lgamma(i + 1) - math.lgamma(total - i + 1)
+        return math.exp(log_c + i * math.log(p) + (total - i) * math.log1p(-p))
+
+    def binom_upper_tail(p: float, k_min: int) -> float:
+        return sum(_pmf(p, i) for i in range(k_min, total + 1))
+
+    def binom_lower_tail(p: float, k_max: int) -> float:
+        return sum(_pmf(p, i) for i in range(0, k_max + 1))
+
+    if successes <= 0:
+        lo = 0.0
+    else:
+        a, b = 0.0, successes / total
+        for _ in range(50):
+            mid = 0.5 * (a + b)
+            if binom_upper_tail(mid, successes) < tail:
+                a = mid
+            else:
+                b = mid
+        lo = 0.5 * (a + b)
+
+    if successes >= total:
+        hi = 1.0
+    else:
+        a, b = successes / total, 1.0
+        for _ in range(50):
+            mid = 0.5 * (a + b)
+            if binom_lower_tail(mid, successes) < tail:
+                b = mid
+            else:
+                a = mid
+        hi = 0.5 * (a + b)
+
+    return lo, hi
 
 
 def ssim_index(img_a: np.ndarray, img_b: np.ndarray) -> float:

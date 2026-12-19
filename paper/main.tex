@@ -1,6 +1,7 @@
 \documentclass[conference]{IEEEtran}
 \IEEEoverridecommandlockouts
 
+\usepackage[T1]{fontenc}
 \usepackage{cite}
 \usepackage{amsmath,amssymb,amsfonts}
 \usepackage{algorithmic}
@@ -12,20 +13,20 @@
 
 \begin{document}
 
-\title{Shoulder-Surfing and Screenshot-Resistant One-Time Password Display Using Random-Grid Visual Cryptography}
+\title{Benchmarking Random-Grid Visual Cryptography for Simulated One-Time Password Displays: Alignment, Readability, and Architectural Limits}
 
 \author{\IEEEauthorblockN{Frederiko Eldad Mugiyono}
-\IEEEauthorblockA{\textit{Program Studi Teknik Informatika} \\
-\textit{Sekolah Teknik Elektro dan Informatika} \\
+\IEEEauthorblockA{\textit{Department of Informatics} \\
+\textit{School of Electrical Engineering and Informatics} \\
 \textit{Institut Teknologi Bandung} \\
 Jl. Ganesha 10, Bandung 40132, Indonesia \\
-13523147 / frederiko100405@gmail.com}
+frederiko100405@gmail.com}
 }
 
 \maketitle
 
 \begin{abstract}
-One-time passwords (OTPs) displayed on shared terminals, public monitors, or compromised browsers remain exposed to shoulder-surfing, camera recording, and silent screen-capture malware. Visual cryptography protects sensitive displays by splitting an OTP bitmap into two random-noise shares across independent devices, yet classical Naor-Shamir schemes expand image area by 4x and suffer total contrast loss under single-pixel alignment jitter. This paper implements and evaluates a zero-expansion RFC 6238 TOTP display pipeline based on Kafri and Keren's (2, 2) random-grid visual cryptography with configurable macro-pixel block scaling. Experimental measurements across 30 TOTP samples against Naor-Shamir (2, 2) and Yang's probabilistic visual secret sharing demonstrate zero single-share leakage (entropy 0.9999 to 1.0000 bits/pixel, single-share SSIM within 0.002 of zero, and 5.6\% to 11.7\% random-chance single-share digit accuracy). Upon superposition, Random-Grid Algorithm 1 achieves 1x pixel expansion and 0.039 ms generation latency (14x faster than Naor-Shamir), delivering 0.500 relative contrast under optical OR-stacking and exact 1.000 contrast and SSIM under digital XOR-stacking with 100.0\% 6-digit OTP recognition. Moreover, 4x4 and 8x8 macro-pixel scaling sustains 100.0\% OTP recognition under 2-pixel and 4-pixel horizontal misalignments where unscaled grids drop to 0.0\%.
+One-time passwords (OTPs) rendered in plaintext on shared or untrusted monitors remain vulnerable to passive shoulder-surfing and silent screen capture. While visual cryptography splits a binary image into noise-like shares, classical Naor--Shamir $(2,2)$ schemes expand area by $2\times$--$4\times$ and collapse under single-pixel misalignment. This paper presents a controlled software benchmark on idealized binary pixel matrices evaluating Kafri and Keren's $(2,2)$ random-grid algorithms against Naor--Shamir $(2,2)$ and Yang's Probabilistic Visual Secret Sharing (ProbVSS) over $N = 200$ rendered 6-digit RFC~6238 TOTP bitmaps ($60 \times 180$ logical cells, height $\times$ width). All schemes exhibit indistinguishable single-share statistics on both random Share~1 and secret-dependent Share~2 (entropy $0.9999\text{--}1.0000\text{ bits/pixel}$, single-share SSIM $\le 0.0020$, and random-chance $8.8\%\text{--}11.2\%$ digit accuracy). In a controlled timing harness ($50$ warmup, $500$ repeats), \texttt{RG-Alg1} and \texttt{Yang-ProbVSS} match at $0.021\text{ ms}$ median generation latency at $1\times$ encoding versus $0.516\text{ ms}$ for \texttt{Naor-Shamir}, though both fall below $0.002\%$ of a $30\text{ s}$ window. Evaluating both contrast-invariant oracle ZNCC and a non-oracle luminance-thresholded recognizer demonstrates that ZNCC ($100.0\%$, 95\% CI $[98.2\%, 100.0\%]$) masks contrast collapse on low-$\alpha$ schemes where non-oracle accuracy drops to $47.5\%$ (\texttt{RG-Alg2}) and $7.5\%$ (\texttt{RG-Alg3}). Finally, upscaling grids into $b \times b$ macro-pixels ($b \in \{2,4,8\}$) trades $4{\times}\text{--}64{\times}$ display area ($120 \times 360$ to $480 \times 1440\text{ px}$) for twice the horizontal shift tolerance of equal-area \texttt{Naor-Shamir}, yet remains constrained by quadratic 2D overlap loss, a sharp $1.0^\circ$ in-plane rotation cliff, and unmodeled optical capture distortion.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -33,153 +34,197 @@ Authentication, one-time password, random-grid visual cryptography, shoulder-sur
 \end{IEEEkeywords}
 
 \section{Introduction}
-Time-Based One-Time Passwords (TOTP) standardized in RFC 6238~\cite{mraihi2011totp} protect online banking, enterprise dashboards, and identity providers against static password theft. When an authentication code is rendered as plaintext digits on a screen, however, any nearby observer, overhead camera, or screen-capture malware can steal the active 30-second token before the legitimate user submits it. Unlike keylogging attacks on typed secrets, passive screen observation captures the credential directly from display pixels without requiring keyboard hooks.
+HMAC-Based and Time-Based One-Time Passwords (HOTP, RFC~4226~\cite{mraihi2005hotp}; TOTP, RFC~6238~\cite{mraihi2011totp}) protect online accounts against static credential replay. However, whenever a 6-digit verification code is rendered in plaintext on an untrusted kiosk, shared desktop, or browser window, an observer, camera, or silent screenshot utility can capture the active 30-second token directly from the framebuffer before submission.
 
-Visual cryptography (VC), introduced by Naor and Shamir~\cite{naor1995visual}, splits a secret binary image into $n$ meaningless shares such that stacking any $k$ shares reveals the secret directly to human vision without cryptographic computation at the viewer. Applied to two-channel authentication~\cite{nyang2014keylogging,khedr2018visual}, a public terminal or browser displays Share~1 while a personal companion device (or transparent overlay) holds Share~2; capturing either screen alone reveals pure random noise.
+Visual cryptography (VC), introduced by Naor and Shamir~\cite{naor1995visual}, splits a secret binary image into noise-like shares whose superposition recovers the image via Boolean OR without viewer computation. Minimal $(2,2)$ Naor--Shamir encoding requires $1 \times 2$ ($2\times$ aspect-distorted) or $2 \times 2$ ($4\times$ aspect-preserving) subpixel expansion, inflating UI footprints and raising generation cost. Random-grid VC, introduced by Kafri and Keren~\cite{kafri1987encryption} and formalized by Shyu~\cite{shyu2007image}, retains $1\times$ logical pixel expansion, as does Yang's Probabilistic Visual Secret Sharing (ProbVSS)~\cite{yang2004new}. Hollmann et al.~\cite{hollmann2005xor} later proved that XOR-based VC achieves unit contrast without expansion when implemented via light-polarizing layers or digital computation, whereas Liu et al.~\cite{liu2009alignment} analyzed the severe alignment fragility that collapses contrast even under 1-pixel offset.
 
-Classical $(2, 2)$ Naor-Shamir VC~\cite{naor1995visual} expands every pixel into a $2 \times 2$ subpixel block ($4\times$ area overhead), enlarging UI layouts and introducing subpixel generation cost. Random-grid visual cryptography, pioneered by Kafri and Keren~\cite{kafri1987encryption} and formalized by Shyu~\cite{shyu2007image}, achieves zero pixel expansion ($1\times$ area) by encoding secret pixels directly onto binary random grids. Nevertheless, both classical VC and random grids face a practical deployment obstacle: a $1$-pixel spatial misalignment during manual or camera-assisted overlay destroys pixel pairing and reduces contrast to zero.
+Prior visual authentication protocols~\cite{nyang2014keylogging,chavan2014signature,khedr2018visual} typically employ VC to mask session keypads or static signatures rather than systematically benchmarking pixel-level OTP bitmap reconstruction. To close this gap without conflating algorithmic properties with physical hardware assumptions, this paper implements and benchmarks Kafri--Keren Random-Grid Algorithms~1--3 against Naor--Shamir $(2,2)$ and Yang-ProbVSS strictly in idealized binary-matrix simulation across $N=200$ RFC~6238 bitmaps. We audit single-share security on \emph{both} Share~1 and secret-dependent Share~2, compare contrast-invariant oracle ZNCC against a contrast-thresholded non-oracle recognizer, isolate CSPRNG versus array-mapping timing costs, and characterize equal-area 1D, 2D diagonal, and rotational misalignment limits alongside architectural and accessibility boundaries.
 
-To quantify and overcome these trade-offs, we implement a complete RFC 6238 TOTP visual display and evaluation pipeline comparing Kafri-Keren Random-Grid Algorithms 1--3 (under both optical OR-stacking and digital XOR-stacking) against two baselines: Naor-Shamir $(2, 2)$ VC~\cite{naor1995visual} and Yang's zero-expansion Probabilistic Visual Secret Sharing (ProbVSS)~\cite{yang2004new}. We measure single-share secrecy (black density, Shannon entropy, SSIM~\cite{wang2004ssim}, and single-share digit accuracy), stacked reconstruction contrast and 6-digit recognition accuracy, generation latency, and spatial misalignment resilience across macro-pixel block sizes $b \in \{1, 2, 4, 8\}$.
-
-\section{Background and Threat Model}
+\section{Background, Threat Model, and Synchronization}
 
 \subsection{Related Work}
-Naor and Shamir~\cite{naor1995visual} established formal $(k, n)$ visual secret sharing using $2 \times 2$ subpixel expansion for $(2, 2)$ thresholds. To eliminate pixel expansion, Yang~\cite{yang2004new} proposed Probabilistic Visual Secret Sharing (ProbVSS), which randomly selects one column from the underlying basis matrices per secret pixel. Earlier, Kafri and Keren~\cite{kafri1987encryption} introduced three binary random-grid encryption algorithms requiring no codebook or pixel expansion, later generalized to $(n, n)$ and $(k, n)$ thresholds by Shyu~\cite{shyu2007image} and Chen and Tsao~\cite{chen2011threshold}. Weir and Yan~\cite{weir2010comprehensive} surveyed contrast, expansion, and alignment challenges across these families.
+Foundational $(2,2)$ visual secret sharing uses balanced $2 \times 2$ subpixel patterns~\cite{naor1995visual}, whereas Yang's ProbVSS~\cite{yang2004new} eliminates expansion by sampling a single basis-matrix column per pixel. Kafri and Keren's three random-grid constructions~\cite{kafri1987encryption}, later generalized to $(k,n)$ thresholds~\cite{shyu2007image,chen2011threshold} and surveyed by Weir and Yan~\cite{weir2010comprehensive}, operate directly on binary grids. In contrast to optical OR-stacking, Hollmann et al.~\cite{hollmann2005xor} formalized XOR VC schemes realizable optically only with polarizing/liquid-crystal hardware, and Liu et al.~\cite{liu2009alignment} showed how slight spatial misalignment erodes OR/XOR contrast.
 
-Several authentication protocols apply visual sharing to defeat observation attacks. Nyang et al.~\cite{nyang2014keylogging} designed keylogging-resistant visual authentication protocols, Chavan et al.~\cite{chavan2014signature} explored contrast-enhanced visual shares for signature authentication, and Khedr~\cite{khedr2018visual} combined visual cryptography with two-factor authentication against shoulder-surfing and keylogging. This study complements protocol-level work by quantitatively benchmarking random-grid variants, probabilistic VC, and Naor-Shamir VC directly on rendered RFC 6238 TOTP bitmaps, including macro-pixel resilience under spatial misalignment.
+In applied authentication, Nyang et al.~\cite{nyang2014keylogging} used randomized visual challenges and keypad mappings on the host display paired with server/token verification to defeat keyloggers; Chavan et al.~\cite{chavan2014signature} applied 4-share expansion-less hierarchical VC to static handwritten signature verification; and Khedr~\cite{khedr2018visual} paired a dynamic virtual keyboard with QR-based out-of-band verification to resist keylogging and shoulder-surfing. None of these protocol papers quantify contrast decay, machine versus thresholded digit readability, or sub-millisecond CSPRNG tradeoffs across random-grid, ProbVSS, and Naor--Shamir primitives on dense numeric OTP bitmaps.
 
-\subsection{Threat Model and Security Goals}
-We assume a two-channel display setup where Share~1 ($S_1$) is rendered on an untrusted or observable primary display (browser tab, kiosk, or ATM) and Share~2 ($S_2$) is held on the user's trusted personal device (smartphone screen or physical transparency). An adversary can photograph, video-record, or capture screenshots of $S_1$ (or $S_2$, but not both simultaneously). Because TOTP codes rotate every 30 seconds~\cite{mraihi2011totp}, capturing $S_1$ must reveal zero information about the active 6-digit code, while legitimate superposition of $S_1$ and $S_2$ must remain legible even under small alignment offsets.
-
-\section{System Design}
-
-\subsection{TOTP Generation and Bitmap Rendering}
-Following RFC 6238~\cite{mraihi2011totp}, the server and user device share a 160-bit secret key $K$ and compute the 6-digit token via HMAC-SHA1 over the 30-second time step counter $\lfloor t / 30 \rfloor$. Each 6-digit string is rendered into a binary matrix $M \in \{0, 1\}^{60 \times 180}$ ($0$ denoting white/transparent, $1$ denoting black/opaque) using a bold monospace typeface (\texttt{DejaVuSansMono-Bold}, 42 pt).
-
-\subsection{Visual Secret Sharing Constructions}
-All binary shares are generated using the operating system cryptographically secure pseudorandom number generator (\texttt{secrets.token\_bytes}) rather than non-cryptographic PRNGs. Given secret matrix $M$ and macro-pixel scale $b \in \{1, 2, 4, 8\}$, each scheme first generates a uniform random grid $R_1 \in \{0, 1\}^{60 \times 180}$ with $\Pr[R_1(y, x) = 1] = 0.5$, computes $R_2$ pixel-wise, and repeats each cell into a $b \times b$ display block:
+\subsection{Architectural Trust Boundary and Deployment Limits}
+\label{sec:threat_model}
+Applying visual cryptography to 6-digit authentication requires separating \emph{server-mediated visual challenges} from standard client-side TOTP:
 \begin{enumerate}
-    \item \emph{Kafri-Keren Random Grid Alg.~1 (\texttt{RG-Alg1}):} Sets $R_2 = R_1$ when $M = 0$ and $R_2 = 1 - R_1$ when $M = 1$~\cite{kafri1987encryption}. Under optical OR-stacking ($S_1 \lor S_2$), white regions have light transmittance $T(W) = 1/2$ and black regions have $T(B) = 0$; under digital XOR-stacking ($S_1 \oplus S_2$), $M$ is recovered identically ($T(W)=1, T(B)=0$).
-    \item \emph{Kafri-Keren Alg.~2 (\texttt{RG-Alg2}):} Sets $R_2 = R_1$ when $M = 0$ and draws an independent random bit $R_2 \sim \text{Bernoulli}(0.5)$ when $M = 1$, yielding $T(W) = 1/2, T(B) = 1/4$ under OR-stacking~\cite{kafri1987encryption,shyu2007image}.
-    \item \emph{Kafri-Keren Alg.~3 (\texttt{RG-Alg3}):} Draws an independent random bit for $R_2$ when $M = 0$ and sets $R_2 = 1 - R_1$ when $M = 1$, yielding $T(W) = 1/4, T(B) = 0$~\cite{kafri1987encryption,shyu2007image}.
-    \item \emph{Yang ProbVSS (\texttt{Yang-ProbVSS}):} Samples one column uniformly from Naor-Shamir's $(2, 2)$ basis matrices $S_0$ and $S_1$ per pixel with $1\times$ expansion~\cite{yang2004new}.
-    \item \emph{Naor-Shamir $(2, 2)$ (\texttt{Naor-Shamir}):} Expands each pixel into one of $\binom{4}{2} = 6$ balanced $2 \times 2$ subpixel blocks of Hamming weight 2, duplicating the block in $S_2$ for $M = 0$ and inverting it for $M = 1$ ($4\times$ area)~\cite{naor1995visual}.
+    \item \emph{Non-Redundant Challenge Architecture:} In standard client-side RFC~6238 TOTP, a trusted personal smartphone already shares the 160-bit seed $K$ and can render the 6-digit code directly without routing shares through an untrusted terminal. Two-channel visual splitting adds security only when an authentication server generates an unpredictable 6-digit verification or transaction challenge $M$ (unknown beforehand to both the untrusted terminal and the companion token) and transmits $S_1$ to the observable browser/kiosk while delivering $S_2$ over an authenticated secondary channel to an isolated personal overlay. In this work, RFC~6238 outputs serve strictly as standardized, deterministic 6-digit payloads for reproducible bitmap benchmarking.
+    \item \emph{Hardware Separation of OR vs.\ XOR Stacking:} As proved in Section~\ref{sec:security}, reusing any random grid $R_1$ across consecutive tokens leaks $M \oplus M'$. Consequently, \emph{static printed plastic transparencies cannot be used} for rotating 30-second windows and are restricted to single-use tokens. Computation-free optical OR-stacking across rotating epochs requires a light-transmitting secondary display (e.g., transparent OLED/augmented-reality optics), because consumer smartphone LCD/OLED screens are opaque and cannot pass monitor light. Optical XOR-stacking requires dual-polarizer displays~\cite{hollmann2005xor}, whereas smartphone-camera capture plus digital XOR moves plaintext reconstruction into the phone framebuffer—preventing screenshots on the untrusted host terminal, but not eliminating shoulder-surfing of the phone screen or optical capture degradation.
+    \item \emph{Two-Channel Synchronization and Clock Skew:} Because shares rotate every $30\text{ s}$~\cite{mraihi2011totp}, clock skew or network delay near an epoch boundary causes $S_1(T)$ and $S_2(T \pm 1)$ to collide into $\alpha \approx 0$ random noise. A coherent deployment must bind both shares to a monotonic \texttt{(epoch\_id, grid\_nonce)} pair and provision fresh independent CSPRNG grids whenever a tolerance window ($T \pm 1$) is retried, never reusing $R_1$ across windows.
 \end{enumerate}
 
-\subsection{Evaluation Metrics and Digit Recognizer}
-Following Shyu~\cite{shyu2007image}, we quantify perceptual contrast of a stacked image via relative contrast:
+\section{System Design and Evaluation Methodology}
+
+\subsection{Bitmap Generation and Visual Sharing Schemes}
+Following RFC~6238~\cite{mraihi2011totp}, 6-digit tokens are rendered into binary matrices $M \in \{0, 1\}^{60 \times 180}$ ($H \times W$; $0=\text{white}$, $1=\text{black}$) using \texttt{DejaVuSansMono-Bold} at $42\text{ pt}$. Every random mask is drawn from the OS CSPRNG (\texttt{secrets.token\_bytes}) via vectorized bit unpacking (\texttt{RG-Alg1--3}, \texttt{Yang-ProbVSS}) or uniform rejection sampling modulo $6$ (\texttt{Naor-Shamir}). Logical shares are expanded by nearest-neighbor repetition into $b \times b$ macro-pixels ($b \in \{1, 2, 4, 8\}$), yielding physical dimensions of $60b \times 180b$ ($b^2\times$ area) for expansion-less schemes and $120b \times 360b$ ($4b^2\times$ area) for \texttt{Naor-Shamir}:
+\begin{itemize}
+    \item \texttt{RG-Alg1}~\cite{kafri1987encryption}: $R_2 = R_1$ if $M=0$, $1 - R_1$ if $M=1$ ($\alpha_{\text{OR}}=0.50$, $\alpha_{\text{XOR}}=1.00$).
+    \item \texttt{RG-Alg2}~\cite{kafri1987encryption}: $R_2 = R_1$ if $M=0$, independent $\text{Bernoulli}(0.5)$ if $M=1$ ($\alpha_{\text{OR}}=0.20$).
+    \item \texttt{RG-Alg3}~\cite{kafri1987encryption}: $R_2 \sim \text{Bernoulli}(0.5)$ if $M=0$, $1 - R_1$ if $M=1$ ($\alpha_{\text{OR}}=0.25$).
+    \item \texttt{Yang-ProbVSS}~\cite{yang2004new}: Samples one $(2,2)$ basis column uniformly per pixel ($\alpha_{\text{OR}}=0.50$, $1\times$ logical area).
+    \item \texttt{Naor-Shamir}~\cite{naor1995visual}: Assigns one of $\binom{4}{2}=6$ weight-2 $2\times 2$ blocks per pixel ($\alpha_{\text{OR}}=0.50$, $4\times$ base area).
+\end{itemize}
+
+\subsection{Metrics, Scaling, and Dual Digit Recognizers}
+Following Shyu~\cite{shyu2007image}, relative contrast is defined as
 \begin{equation}
 \alpha = \frac{T(W) - T(B)}{1 + T(B)},
+\label{eq:shyu}
 \end{equation}
-where $T(W)$ and $T(B)$ are mean transmittances $(1 - \text{pixel})$ over the true white and black regions of $M$. Theoretical values under OR-stacking are $\alpha = 0.50$ for \texttt{RG-Alg1}, \texttt{Yang-ProbVSS}, and \texttt{Naor-Shamir}, $\alpha = 0.20$ for \texttt{RG-Alg2}, and $\alpha = 0.25$ for \texttt{RG-Alg3}, while \texttt{RG-Alg1 (XOR)} achieves $\alpha = 1.00$.
+where $T(W)$ and $T(B)$ denote mean pixel transmittances $(1 - \text{pixel})$ over ground-truth white and black regions of nearest-neighbor matched $M$. For perceptual accessibility assessment, we also compute the spatially averaged W3C WCAG luminance contrast ratio $(T(W)+0.05)/(T(B)+0.05)$~\cite{w3c2023wcag}. Single-share randomness is evaluated for \emph{both} $S_1$ and $S_2$ using black pixel density, binary entropy $H(p)$, and $11 \times 11$ Gaussian SSIM ($\sigma = 1.5$)~\cite{wang2004ssim} against nearest-neighbor upscaled $M$ when dimensions differ ($4\times$ \texttt{Naor-Shamir} or $b>1$). Spatial misalignment applies \texttt{shift\_share} (integer translation $\Delta x, \Delta y$ with white $0$ edge padding) and \texttt{rotate\_share} (center-pivot nearest-neighbor rotation by $\theta^\circ$ with $0$ fill).
 
-Single-share randomness is evaluated using black pixel density, binary Shannon entropy $H(p)$, and Structural Similarity (SSIM)~\cite{wang2004ssim} with an $11 \times 11$ Gaussian window ($\sigma = 1.5$) against $M$. To evaluate automated readability without bias from brightness offsets, a zero-mean normalized cross-correlation (ZNCC) template recognizer downsamples each stacked image to logical $(60 \times 180)$ coordinates and matches each of the six monospace digit slots against reference templates `0'--`9'.
+For digit recognition, any $b>1$ or $2\times$-expanded grid is downsampled back to $(60 \times 180)$ by exact $b \times b$ (or $2b \times 2b$) box averaging. We deliberately compare two recognizers:
+\begin{enumerate}
+    \item \emph{Oracle ZNCC Recognizer:} Evaluates zero-mean normalized cross-correlation over fixed ground-truth monospace glyph bounding boxes against noise-free `0'--`9' templates, recording exact 6-digit accuracy and the top-1 minus top-2 ZNCC discrimination margin. Because ZNCC divides out patch mean and standard deviation, it serves as a contrast-invariant matched-filter upper bound.
+    \item \emph{Non-Oracle Thresholded Recognizer:} Applies a $3 \times 3$ local box average followed by a fixed binary luminance threshold ($\ge 0.70$) without zero-mean variance amplification, and searches $\pm 3\text{ px}$ horizontally around nominal digit slots via raw binary template agreement. This exposes readability loss when low transmittance contrast or background darkness breaks fixed-threshold glyph segmentation.
+\end{enumerate}
 
 \section{Experimental Evaluation}
 
-\subsection{Experimental Setup and Unit Verification}
-All experiments ran in Python 3.14.10 with NumPy 2.5.5 and Pillow 13.0.0 on a Linux x86\_64 host (Intel Core i5-10500T @ 2.30~GHz). Unit tests (\texttt{pytest}, 8/8 passing) verified the RFC 6238 Appendix~B test vector (`287082' at $T=59$), theoretical contrast targets, zero single-share SSIM leakage, exact XOR recovery, and shift tolerance. Quantitative benchmarks evaluated 30 distinct RFC 6238 6-digit TOTP codes per configuration.
+\subsection{Environment, Balanced Dataset, and Unit Verification}
+All benchmarks ran in Python~3.14.10 (NumPy~2.5.5, Pillow~13.0.0) on an Intel Core~i5-10500T @ 2.30~GHz Linux host. Automated tests (\texttt{pytest}, $10/10$ passing) verified the RFC~6238 Appendix~B test vector (`287082' at $T=59$), theoretical contrast targets, exact nonlinear misalignment decay, $S_1$/$S_2$ indistinguishability, rotation sensitivity, and WCAG/CI utilities. Quantitative benchmarks evaluated $N = 200$ consecutive RFC~6238 TOTP bitmaps ($1,200$ digits) generated from a fixed SHA-256-derived 20-byte test seed; digit frequencies spanned $106\text{--}132$ occurrences per digit (`0'--`9', expected $120$), confirming balanced coverage. Accuracy bounds use exact two-sided 95\% Clopper--Pearson binomial confidence intervals.
 
-\subsection{Visual Inspection and Single-Share Secrecy}
-Fig.~\ref{fig:demo} demonstrates visual output for the RFC 6238 test code `287082'. Neither Share~1 (Fig.~\ref{fig:demo}b) nor Share~2 (Fig.~\ref{fig:demo}c) exhibits any visible strokes, edges, or digit silhouettes. Superposing both shares via OR-stacking immediately reveals `287082' in \texttt{RG-Alg1} (Fig.~\ref{fig:demo}d) and with darker background in \texttt{RG-Alg3} (Fig.~\ref{fig:demo}f), whereas digital XOR-stacking restores the crisp original bitmap (Fig.~\ref{fig:demo}e).
+\subsection{Single-Share Secrecy on $S_1$ and Secret-Dependent $S_2$}
+Fig.~\ref{fig:demo} illustrates encoding on RFC~6238 test code `287082', and Table~\ref{tab:schemes} reports quantitative results across $N = 200$ bitmaps at $b = 1$. Prior work often audited only $S_1$, which is pure CSPRNG noise; here Table~\ref{tab:schemes} verifies that \emph{both} $S_1$ and secret-dependent $S_2$ remain statistically indistinguishable across all six schemes: pixel densities lie within $0.4997\text{--}0.5002$ ($\text{std} \le 0.0050$), entropies exceed $0.9999\text{ bits/pixel}$, single-share SSIM stays within $+0.0020 \pm 0.0040$ of zero, and digit recognition sits at the $10\%$ random baseline ($8.8\%\text{--}11.2\%$).
+
+To verify scaled secrecy across $b \in \{1, 2, 4, 8\}$, we audited \texttt{RG-Alg1} ($N=200$ density/entropy/accuracy; $N=50$ SSIM at $b=8$). Mean entropy stays $0.9999$ and random-chance ZNCC digit accuracy stays $9.2\%\text{--}10.9\%$ ($S_1$) and $8.8\%\text{--}10.8\%$ ($S_2$) across all scales. Notably, single-share SSIM rises slightly with block size ($+0.0012 \to +0.0030 \to +0.0121 \to +0.0787$ for $b=1,2,4,8$) strictly as an artifact of the fixed $11 \times 11$ Gaussian SSIM window sampling flat interiors of $8 \times 8$ noise blocks relative to upscaled $M$, rather than semantic leakage.
 
 \begin{figure*}[t]
 \centerline{\includegraphics[width=\textwidth]{figures/fig_visual_demo.pdf}}
-\caption{Visual comparison on RFC 6238 TOTP code `287082' ($60 \times 180$ pixels, $b = 1$). Single shares (b, c) leak no visual structure; optical OR-stacking (d, f) and digital XOR-stacking (e) reconstruct the digits.}
+\caption{Visual comparison on RFC~6238 test code `287082' ($60 \times 180$ logical pixels, $b = 1$). Both Share~1 (b) and secret-dependent Share~2 (c) appear indistinguishable from uniform noise; optical OR-stacking (d, f) and digital XOR-stacking (e) reconstruct the digits.}
 \label{fig:demo}
 \end{figure*}
 
-Table~\ref{tab:schemes} confirms these observations quantitatively across 30 TOTP codes. Every scheme produces single shares with black pixel density tightly centered at $0.4985\text{--}0.5010$, Shannon entropy $0.9999\text{--}1.0000\text{ bits/pixel}$, and single-share SSIM between $+0.0006$ and $+0.0018$. Attempting ZNCC digit recognition on a lone Share~1 screenshot yields $5.6\%\text{--}11.7\%$ per-digit accuracy, matching the $10\%$ random-guessing baseline over ten digits.
+\subsection{Contrast, Recognizer Divergence, and Timing Decomposition}
+Table~\ref{tab:schemes} and Fig.~\ref{fig:compare} expose a critical methodological pitfall of contrast-normalized recognition. Under oracle ZNCC, all six schemes reach $100.0\%$ exact 6-digit accuracy ($95\%$ CI $[98.2\%, 100.0\%]$). However, ZNCC margins shrink sharply on lower-contrast schemes ($0.416$ for XOR and \texttt{Naor-Shamir}, $0.221$ for \texttt{RG-Alg1 (OR)} and \texttt{Yang-ProbVSS}, $0.137$ for \texttt{RG-Alg3}, and $0.092$ for \texttt{RG-Alg2}). Under the non-oracle luminance-thresholded recognizer, \texttt{RG-Alg1 (XOR/OR)}, \texttt{Yang-ProbVSS}, and \texttt{Naor-Shamir} remain $100.0\%$, whereas \texttt{RG-Alg2} ($\alpha = 0.2004$, spatially averaged WCAG $1.84{:}1$) drops to $47.5\%$ ($[40.4\%, 54.7\%]$) and \texttt{RG-Alg3} ($\alpha = 0.2500$, dense dark background $T(W)=0.25$) drops to $7.5\%$ ($[4.3\%, 12.1\%]$).
 
-\subsection{Contrast, Expansion, and Throughput}
-Table~\ref{tab:schemes} and Fig.~\ref{fig:compare} compare reconstruction quality, pixel expansion, and generation speed. \texttt{RG-Alg1 (OR)} achieves $\alpha = 0.4996$ and $100.0\%$ exact 6-digit OTP recognition with $1\times$ pixel expansion, matching \texttt{Naor-Shamir (OR)} ($\alpha = 0.5000$, $100.0\%$) while avoiding its $4\times$ area overhead and generating shares $14\times$ faster ($0.039\text{ ms}$ vs.\ $0.542\text{ ms}$). Notice that for $(2, 2)$ thresholds, \texttt{Yang-ProbVSS (OR)} produces the same statistical distribution as \texttt{RG-Alg1 (OR)} ($\alpha = 0.4984$, SSIM $0.1661$ vs.\ $0.1671$). Meanwhile, \texttt{RG-Alg2 (OR)} exhibits the lowest contrast ($\alpha = 0.1993$, SSIM $0.0640$), causing 1 of 30 OTP sequences to misclassify ($96.7\%$ accuracy), whereas \texttt{RG-Alg3 (OR)} ($\alpha = 0.2516$) and \texttt{RG-Alg1 (XOR)} ($\alpha = 1.0000$, SSIM $1.0000$) achieve $100.0\%$ accuracy.
+Table~\ref{tab:latency} reports controlled generation runtimes ($50$ warmup iterations, $500$ timed calls via \texttt{time.perf\_counter\_ns()} covering pure share generation and macro-pixel upscaling). At $b = 1$, \texttt{RG-Alg1} ($0.0212\text{ ms}$ median) and \texttt{Yang-ProbVSS} ($0.0210\text{ ms}$) run $24\times$ faster than \texttt{Naor-Shamir} ($0.5160\text{ ms}$). Decomposing $b = 1$ overhead reveals two factors: drawing $1,350$ CSPRNG bytes for 1-bit random grids takes $0.0062\text{ ms}$ versus $0.0810\text{ ms}$ for modulo-6 rejection sampling ($21.6\text{ KB}$ peak buffer), while the remaining $\sim 0.435\text{ ms}$ in \texttt{Naor-Shamir} arises from 6-pattern indexing and $4\times$-area 4D reshaping in NumPy. At $b = 8$ ($64\times$ display area), array replication dominates runtime ($0.5135\text{ ms}$ for \texttt{RG-Alg1}, $2.4367\text{ ms}$ for \texttt{Naor-Shamir} at $256\times$). Practically, all schemes consume under $0.01\%$ of a $30,000\text{ ms}$ TOTP epoch, and \texttt{RG-Alg1 (OR)} matches \texttt{Yang-ProbVSS (OR)} identically in $(2,2)$ mode.
 
 \begin{table*}[t]
-\caption{Security, Contrast, Recognition Accuracy, and Latency Across Visual Cryptography Schemes (30 TOTP Samples, $b=1$)}
+\caption{Secrecy on $S_1$ and $S_2$, Contrast, WCAG Ratio, and Dual Recognition Accuracy ($N=200$ Samples, $1,200$ Digits, $b=1$)}
 \label{tab:schemes}
 \centering
 \scriptsize
-\setlength{\tabcolsep}{4.2pt}
+\setlength{\tabcolsep}{3.4pt}
 \begin{tabular}{@{}lccccccccc@{}}
 \toprule
-Scheme & Exp. & $S_1$ Density & $S_1$ Entropy & $S_1$ SSIM & $S_1$ Digit Acc. & Contrast ($\alpha$) & Stacked SSIM & OTP Acc. & Time (ms) \\
+Scheme (Exp.) & $S_1$ SSIM & $S_2$ SSIM & $S_1$/$S_2$ Dig.\ Acc. & Contrast ($\alpha$) & WCAG & Stacked SSIM & ZNCC [95\% CI] & Margin & Non-Oracle [95\% CI] \\
 \midrule
-RG-Alg1 (XOR)     & $1\times$ & 0.5005 & 0.9999 & $+0.0013$ & 10.6\% & $1.0000 \pm 0.0000$ & $1.0000 \pm 0.0000$ & 100.0\% & $0.038 \pm 0.002$ \\
-RG-Alg1 (OR)      & $1\times$ & 0.5002 & 1.0000 & $+0.0018$ & 8.3\%  & $0.4996 \pm 0.0044$ & $0.1671 \pm 0.0106$ & 100.0\% & $0.039 \pm 0.002$ \\
-RG-Alg2 (OR)      & $1\times$ & 0.5002 & 1.0000 & $+0.0017$ & 11.7\% & $0.1993 \pm 0.0088$ & $0.0640 \pm 0.0061$ & 96.7\%  & $0.043 \pm 0.001$ \\
-RG-Alg3 (OR)      & $1\times$ & 0.4985 & 0.9999 & $+0.0006$ & 5.6\%  & $0.2516 \pm 0.0038$ & $0.0931 \pm 0.0071$ & 100.0\% & $0.046 \pm 0.002$ \\
-Yang-ProbVSS (OR) & $1\times$ & 0.5010 & 0.9999 & $+0.0007$ & 11.7\% & $0.4984 \pm 0.0058$ & $0.1661 \pm 0.0102$ & 100.0\% & $0.038 \pm 0.002$ \\
-Naor-Shamir (OR)  & $4\times$ & 0.5000 & 1.0000 & $+0.0008$ & 10.0\% & $0.5000 \pm 0.0000$ & $0.1572 \pm 0.0098$ & 100.0\% & $0.542 \pm 0.010$ \\
+RG-Alg1 XOR ($1\times$)   & $+0.0020\pm.0037$ & $+0.0014\pm.0037$ & 11.1\% / 10.2\% & $1.0000\pm.0000$ & 21.0:1 & $1.0000\pm.0000$ & 100.0\% [98.2,100] & $0.416$ & 100.0\% [98.2,100] \\
+RG-Alg1 OR ($1\times$)    & $+0.0014\pm.0039$ & $+0.0018\pm.0040$ &  8.8\% / 10.7\% & $0.5003\pm.0056$ & 11.0:1 & $0.1663\pm.0103$ & 100.0\% [98.2,100] & $0.221$ & 100.0\% [98.2,100] \\
+RG-Alg2 OR ($1\times$)    & $+0.0020\pm.0038$ & $+0.0018\pm.0038$ & 10.3\% /  9.3\% & $0.2004\pm.0108$ &  1.8:1 & $0.0642\pm.0054$ & 100.0\% [98.2,100] & $0.092$ &  47.5\% [40.4,54.7] \\
+RG-Alg3 OR ($1\times$)    & $+0.0017\pm.0034$ & $+0.0016\pm.0038$ &  9.6\% / 10.8\% & $0.2500\pm.0046$ &  6.0:1 & $0.0935\pm.0062$ & 100.0\% [98.2,100] & $0.137$ &   7.5\% [4.3,12.1] \\
+Yang-ProbVSS ($1\times$)  & $+0.0015\pm.0037$ & $+0.0019\pm.0040$ &  9.4\% / 11.2\% & $0.5001\pm.0056$ & 11.0:1 & $0.1665\pm.0101$ & 100.0\% [98.2,100] & $0.222$ & 100.0\% [98.2,100] \\
+Naor-Shamir ($4\times$)   & $+0.0006\pm.0004$ & $+0.0006\pm.0003$ & 10.7\% / 10.7\% & $0.5000\pm.0000$ & 11.0:1 & $0.1566\pm.0089$ & 100.0\% [98.2,100] & $0.416$ & 100.0\% [98.2,100] \\
 \bottomrule
 \end{tabular}
 \end{table*}
 
+\begin{table}[t]
+\caption{Controlled Share-Generation Latency (50 Warmup, 500 Repeats, ms)}
+\label{tab:latency}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{4.0pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Scheme & $b=1$ Med (IQR) & $b=2$ Med & $b=4$ Med & $b=8$ Med \\
+\midrule
+RG-Alg1       & 0.0212 (0.0005) & 0.0926 & 0.2088 & 0.5135 \\
+RG-Alg2       & 0.0258 (0.0006) & 0.0971 & 0.2132 & 0.5181 \\
+RG-Alg3       & 0.0275 (0.0007) & 0.0991 & 0.2155 & 0.5201 \\
+Yang-ProbVSS  & 0.0210 (0.0005) & 0.0951 & 0.2088 & 0.5137 \\
+Naor-Shamir   & 0.5160 (0.0187) & 0.7815 & 1.2062 & 2.4367 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
 \begin{figure}[t]
 \centerline{\includegraphics[width=\columnwidth]{figures/fig_scheme_comparison.pdf}}
-\caption{Relative contrast ($\alpha$), stacked SSIM, and pixel expansion factor across six schemes ($b=1$). \texttt{RG-Alg1 (OR)} matches \texttt{Naor-Shamir} contrast at $1\times$ expansion, while \texttt{RG-Alg1 (XOR)} achieves exact $1.00$ reconstruction.}
+\caption{Relative contrast ($\alpha$), stacked SSIM, pixel expansion ($1\times$ vs.\ $4\times$), and non-oracle thresholded accuracy across schemes ($b=1$). Contrast-invariant ZNCC masks readability loss in \texttt{RG-Alg2} ($47.5\%$) and \texttt{RG-Alg3} ($7.5\%$).}
 \label{fig:compare}
 \end{figure}
 
-\subsection{Spatial Misalignment Resilience via Macro-Pixel Scaling}
-Table~\ref{tab:shift} and Fig.~\ref{fig:shift} quantify how horizontal misalignment ($\Delta x \in \{0, 1, 2, 3, 4\}\text{ px}$) degrades \texttt{RG-Alg1} across macro-pixel block sizes $b \in \{1, 2, 4, 8\}$. With unscaled grids ($b = 1$), a $1$-pixel horizontal offset collapses contrast from $0.4990$ to $0.0001$ (OR) and $1.0000$ to $0.0002$ (XOR), dropping 6-digit OTP accuracy from $100.0\%$ to $0.0\%$. Scaling cells to $b \times b$ display blocks makes contrast decay gradually as $(b - \Delta x) / b$:
+\subsection{Exact Decay Law, Equal-Area Baselines, and 2D/Rotation Collapse}
+For a $b \times b$ macro-pixel shifted by $(\Delta x, \Delta y)$, the aligned cell overlap fraction is $f = \max(0, b - |\Delta x|)\max(0, b - |\Delta y|) / b^2$. While the unaligned fraction $(1-f)$ contributes independent random pixels ($T=1/4$ OR, $1/2$ XOR) equally to white and black regions, the background transmittance $T(B)$ rises, causing Shyu's relative contrast~(\ref{eq:shyu}) to decay nonlinearly rather than linearly as $f$:
+\begin{equation}
+\alpha_{\text{OR}}(f) = \frac{2f}{5 - f}, \qquad \alpha_{\text{XOR}}(f) = \frac{2f}{3 - f}.
+\label{eq:decay}
+\end{equation}
+At $f = 0.5$, (\ref{eq:decay}) predicts $\alpha_{\text{OR}} = 2/9 = 0.2222$ and $\alpha_{\text{XOR}} = 2/5 = 0.4000$, matching Table~\ref{tab:shift} ($0.2230$ OR, $0.3996$ XOR at $b=4, \Delta x=2\text{ px}$).
+
+Table~\ref{tab:shift} and Fig.~\ref{fig:shift} evaluate equal display-area configurations under 1D horizontal shifts, 2D diagonal shifts ($\Delta x = \Delta y$), and in-plane rotations ($\theta^\circ$):
 \begin{itemize}
-    \item At $b = 2$ ($120 \times 360\text{ px}$), $1\text{ px}$ shift retains $\alpha = 0.2208$ (OR) and $0.3987$ (XOR) with $100.0\%$ accuracy, collapsing at $\Delta x = 2\text{ px}$.
-    \item At $b = 4$ ($240 \times 720\text{ px}$), OR-stacking maintains $100.0\%$ accuracy up to $\Delta x = 2\text{ px}$ ($\alpha = 0.2203$) and $80.0\%$ at $\Delta x = 3\text{ px}$ ($\alpha = 0.1051$), while XOR-stacking achieves $100.0\%$ through $\Delta x = 3\text{ px}$.
-    \item At $b = 8$ ($480 \times 1440\text{ px}$), both OR-stacking ($\alpha = 0.2235$) and XOR-stacking ($\alpha = 0.4010$) preserve $100.0\%$ exact 6-digit OTP accuracy across the full $0\text{--}4\text{ px}$ shift range.
+    \item \emph{Equal-Area Baseline Advantage:} Because \texttt{Naor-Shamir} invests $2 \times 2$ pixels in orthogonal subpixel states, its effective shift tolerance is half that of macro-pixel random grids at identical physical area. At $4\times$ area ($120 \times 360\text{ px}$), \texttt{Naor-Shamir} ($b_{\text{blk}}=1$) drops to $0.0\%$ at $\Delta x = 1\text{ px}$ ($\alpha = -0.0639$), whereas \texttt{RG-Alg1 (OR, $b=2$)} achieves $100.0\%$ ZNCC and $86.5\%$ non-oracle accuracy. At $16\times$ area ($240 \times 720\text{ px}$), \texttt{Naor-Shamir} collapses at $\Delta x = 2\text{ px}$ while \texttt{RG-Alg1} and \texttt{Yang-ProbVSS} ($b=4$) maintain $99.5\%$ ZNCC and $80.0\%\text{--}88.5\%$ non-oracle accuracy.
+    \item \emph{Area Cost and Recognizer Divergence:} Achieving $\Delta x = 4\text{ px}$ tolerance via $b = 8$ expands the rendered widget to $480 \times 1440\text{ px}$ ($64\times$ area), consuming $75\%$ of a $1920\text{ px}$ monitor and overflowing $1280\text{--}1366\text{ px}$ displays—without improving \emph{fractional} shift tolerance ($\Delta x / W$) if scaled to a fixed widget width. Furthermore, at $b=4, \Delta x = 3\text{ px}$ ($\alpha = 0.1064$, WCAG $1.53{:}1$), ZNCC reports $75.5\%$ whereas non-oracle accuracy falls to $19.5\%$; similarly, at $64\times$ area $\Delta x = 3\text{ px}$, \texttt{Naor-Shamir} reports $98.5\%$ ZNCC against $0.5\%$ non-oracle accuracy.
+    \item \emph{2D Quadratic Decay and Universal $1.0^\circ$ Rotation Cliff:} Simultaneous $(\Delta x, \Delta y)$ shifts reduce overlap quadratically: at $b=4$, $\Delta x=\Delta y=2\text{ px}$ yields $f=0.25$ ($\alpha = 0.1071$, ZNCC $86.0\%$, non-oracle $24.5\%$). Under in-plane rotation, outer-digit linear displacement scales as $\frac{W}{2}\sin\theta$ in pixels ($\approx 90b\sin\theta$), so logical-cell displacement $90\sin\theta$ is \emph{independent of $b$}. Across $b \in \{2, 4, 8\}$, \texttt{RG-Alg1 (OR)} maintains $100.0\%$ ZNCC ($\sim 90\%$ non-oracle) at $\theta = 0.5^\circ$ before collapsing abruptly to $0.0\%\text{--}1.5\%$ at $\theta = 1.0^\circ$.
 \end{itemize}
 
 \begin{table}[t]
-\caption{Misalignment Impact on \texttt{RG-Alg1} Contrast and 6-Digit OTP Accuracy (30 Samples)}
+\caption{Equal-Area 1D, 2D Diagonal, and Rotational Perturbations ($N=200$)}
 \label{tab:shift}
 \centering
 \scriptsize
+\setlength{\tabcolsep}{3.3pt}
 \begin{tabular}{@{}lcccc@{}}
 \toprule
-Block & Shift $\Delta x$ & OR $\alpha$ / Acc. & XOR $\alpha$ / Acc. \\
+Condition (Area, $H \times W$) & Offset & $\alpha$ & ZNCC Acc. & Non-Oracle \\
 \midrule
-$b=1$ & 0 px & 0.4990 / 100.0\% & 1.0000 / 100.0\% \\
-      & 1 px & 0.0001 / 0.0\%   & 0.0002 / 0.0\% \\
+RG-Alg1 OR ($4\times, b=2$)     & $\Delta x=1\text{ px}$ & 0.2235 & 100.0\% & 86.5\% \\
+Yang-ProbVSS OR ($4\times, b=2$)& $\Delta x=1\text{ px}$ & 0.2228 & 100.0\% & 85.5\% \\
+Naor-Shamir OR ($4\times$)      & $\Delta x=1\text{ px}$ & $-0.0639$ & 0.0\% & 0.0\% \\
 \midrule
-$b=2$ & 1 px & 0.2208 / 100.0\% & 0.3987 / 100.0\% \\
-      & 2 px & 0.0018 / 0.0\%   & $-0.0003$ / 0.0\% \\
+RG-Alg1 OR ($16\times, b=4$)    & $\Delta x=1\text{ px}$ & 0.3532 & 100.0\% & 99.5\% \\
+RG-Alg1 OR ($16\times, b=4$)    & $\Delta x=2\text{ px}$ & 0.2230 & 99.5\%  & 80.0\% \\
+RG-Alg1 OR ($16\times, b=4$)    & $\Delta x=3\text{ px}$ & 0.1064 & 75.5\%  & 19.5\% \\
+RG-Alg1 XOR ($16\times, b=4$)   & $\Delta x=3\text{ px}$ & 0.1814 & 100.0\% & 0.0\% \\
+Naor-Shamir OR ($16\times$)     & $\Delta x=2\text{ px}$ & $-0.0637$ & 0.0\% & 0.0\% \\
 \midrule
-$b=4$ & 1 px & 0.3532 / 100.0\% & 0.6670 / 100.0\% \\
-      & 2 px & 0.2203 / 100.0\% & 0.3984 / 100.0\% \\
-      & 3 px & 0.1051 / 80.0\%  & 0.1862 / 100.0\% \\
-      & 4 px & 0.0030 / 0.0\%   & $-0.0006$ / 0.0\% \\
+RG-Alg1 OR ($64\times, b=8$)    & $\Delta x=4\text{ px}$ & 0.2232 & 100.0\% & 87.5\% \\
+Naor-Shamir OR ($64\times$)     & $\Delta x=3\text{ px}$ & 0.0519 & 98.5\%  & 0.5\% \\
 \midrule
-$b=8$ & 2 px & 0.3530 / 100.0\% & 0.6662 / 100.0\% \\
-      & 4 px & 0.2235 / 100.0\% & 0.4010 / 100.0\% \\
+RG-Alg1 OR ($16\times, b=4$)    & $\Delta x=\Delta y=2$  & 0.1071 & 86.0\%  & 24.5\% \\
+RG-Alg1 OR ($64\times, b=8$)    & $\Delta x=\Delta y=4$  & 0.1084 & 86.5\%  & 26.0\% \\
+RG-Alg1 OR ($16\times, b=4$)    & $\theta = 0.5^\circ$   & 0.2724 & 100.0\% & 90.0\% \\
+RG-Alg1 OR ($16\times, b=4$)    & $\theta = 1.0^\circ$   & 0.1185 & 1.0\%   & 1.5\% \\
+Naor-Shamir OR ($16\times$)     & $\theta = 0.5^\circ$   & 0.0826 & 0.0\%   & 0.0\% \\
 \bottomrule
 \end{tabular}
 \end{table}
 
 \begin{figure*}[t]
 \centerline{\includegraphics[width=\textwidth]{figures/fig_misalignment.pdf}}
-\caption{Relative contrast ($\alpha$) and 6-digit OTP recognition accuracy of \texttt{RG-Alg1 (OR)} under horizontal misalignment $\Delta x \in \{0..4\}\text{ px}$. Larger macro-pixel blocks trade screen size for robust tolerance to alignment jitter.}
+\caption{Equal-area and 2D/rotational misalignment results ($N=200$): (a)~16$\times$-area horizontal contrast matches (\ref{eq:decay}) and shows \texttt{RG-Alg1}/\texttt{ProbVSS} ($b=4$) doubling \texttt{Naor-Shamir}'s shift limit; (b)~oracle ZNCC hides low-contrast non-oracle failure; (c)~2D quadratic decay and universal $1.0^\circ$ rotation cliff.}
 \label{fig:shift}
 \end{figure*}
 
-\section{Security Analysis and Limitations}
+\section{Security, Accessibility, and Limitations}
 
 \subsection{Security Analysis}
-In \texttt{RG-Alg1}, \texttt{RG-Alg2}, \texttt{RG-Alg3}, and \texttt{Yang-ProbVSS}, $S_1$ is drawn directly from the OS CSPRNG independently of $M$, so any single screenshot of $S_1$ has $\Pr[S_1(y, x) = 1] = 0.5$ everywhere. For $S_2$, when $R_1$ is uniformly distributed and independent per pixel, $\Pr[R_2(y, x) = 1 \mid M(y, x) = 0] = \Pr[R_2(y, x) = 1 \mid M(y, x) = 1] = 0.5$ holds identically in all three Kafri-Keren algorithms~\cite{shyu2007image}. Thus, an adversary capturing either $S_1$ or $S_2$ alone gains zero information-theoretic advantage over random guessing—consistent with our empirical $5.6\%\text{--}11.7\%$ single-share recognition scores—provided neither share is reused across different TOTP intervals. Reusing $R_1$ across two distinct OTP images $M, M'$ would leak $M \oplus M'$, so fresh CSPRNG grids must be generated per 30-second window.
+\label{sec:security}
+In \texttt{RG-Alg1}, \texttt{RG-Alg2}, \texttt{RG-Alg3}, and \texttt{Yang-ProbVSS}, $S_1$ is drawn uniformly from \texttt{secrets.token\_bytes} independently of $M$, while \texttt{Naor-Shamir} samples uniformly over all 6 weight-2 blocks. Conditioning on any pixel $M(y,x)\in\{0,1\}$, Share~2 exhibits $\Pr[S_2(y,x)=1\mid M=0]=\Pr[S_2(y,x)=1\mid M=1]=0.5$ identically~\cite{shyu2007image,naor1995visual}. Under the cryptographic pseudorandomness of the OS CSPRNG, observing either share alone yields computational indistinguishability from uniform noise (matching our empirical $8.8\%\text{--}11.2\%$ single-share accuracies on both $S_1$ and $S_2$). Reusing $R_1$ across two OTP bitmaps $M, M'$ cancels the mask and leaks $M \oplus M'$, strictly requiring per-transmission fresh nonces even across clock-skew retries.
 
-\subsection{Limitations}
-Three practical limitations bound this evaluation:
+\subsection{Stakeholder and Accessibility Implications}
+Human end-users, kiosk operators, and security engineers bear distinct costs under visual secret sharing:
 \begin{enumerate}
-    \item \emph{Synchronized Shared Secret Requirement:} In a two-device deployment, the user's trusted device must either share the server's TOTP seed to locally derive $S_2$ given $S_1$, or receive $S_2$ over an authenticated private channel distinct from the compromised display.
-    \item \emph{Idealized Pixel Superposition:} Our simulation models pure integer pixel translation without optical moir\'e interference, screen glare, perspective warp, or camera subpixel sampling that occur when photographing one display through a smartphone lens.
-    \item \emph{Two-Party Threshold:} Restricting shares to $(2, 2)$ means loss of either device prevents OTP recovery; extending to Chen and Tsao's $(k, n)$ random grids~\cite{chen2011threshold} would allow an offline paper backup card at the cost of lower contrast.
+    \item \emph{Low-Vision Contrast Barriers:} While unshifted XOR reaches WCAG $21.0{:}1$, OR-stacking embeds 50\% high-frequency salt-and-pepper noise inside background cells and falls to a spatially averaged luminance ratio of $1.53{:}1$ under shift ($\alpha=0.1064$), well below the W3C WCAG~2.2 minimum $4.5{:}1$ ($3.0{:}1$ large text) threshold~\cite{w3c2023wcag}.
+    \item \emph{Motor-Control and Viewport Costs:} On standard $96\text{--}140\text{ DPI}$ screens, $1\text{--}4\text{ px}$ tolerance equates to $\sim 0.18\text{--}1.06\text{ mm}$ and collapses at $1.0^\circ$ tilt, excluding users with hand tremors without fiducial auto-registration. Meanwhile, $b=8$ ($480 \times 1440\text{ px}$) overflows compact viewports.
+    \item \emph{Single-Device Exclusion:} Users lacking a dedicated second display device require accessible fallback authenticators (e.g., WebAuthn/passkeys or acoustic/tactile hardware tokens).
 \end{enumerate}
 
+\subsection{Study Boundaries}
+Three boundaries constrain interpretation: (1)~all results derive from software simulation on noiseless binary pixel grids without physical display-to-camera moir\'e interference, glare, perspective warp, or subpixel sampling; (2)~machine ZNCC and non-oracle threshold matching bound automated readability but do not replace human-subject reading-time trials within $30\text{ s}$ windows; and (3)~\texttt{RG-Alg1 (OR)} exhibits identical $(2,2)$ behavior to \texttt{Yang-ProbVSS}, whereas $(k,n)$ threshold tradeoffs~\cite{chen2011threshold} remain untested.
+
 \section{Conclusion}
-We implemented and evaluated a zero-expansion RFC 6238 TOTP display system using Kafri and Keren's random-grid visual cryptography against Naor-Shamir $(2, 2)$ and Yang's ProbVSS. Random-Grid Algorithm~1 eliminates Naor-Shamir's $4\times$ pixel expansion and runs $14\times$ faster while preserving $\alpha = 0.50$ contrast under OR-stacking ($1.00$ under XOR-stacking), zero single-share leakage, and $100.0\%$ 6-digit OTP accuracy. Furthermore, upscaling random grids into $4 \times 4$ or $8 \times 8$ macro-pixels prevents alignment collapse, maintaining $100.0\%$ recognition under multi-pixel spatial offsets.
+This study benchmarked Kafri--Keren random-grid algorithms, Yang's ProbVSS, and Naor--Shamir $(2,2)$ on $N = 200$ simulated RFC~6238 TOTP bitmaps. Across both Share~1 and Share~2, all schemes preserve computational randomness ($8.8\%\text{--}11.2\%$ single-share digit accuracy), with \texttt{RG-Alg1 (OR)} matching \texttt{Yang-ProbVSS} at $1\times$ logical expansion and $0.021\text{ ms}$ latency versus $0.516\text{ ms}$ for \texttt{Naor-Shamir}. Comparing oracle ZNCC against a non-oracle thresholded recognizer reveals that ZNCC hides contrast collapse below $\alpha \approx 0.25$. Under macro-pixel scaling, random grids follow exact nonlinear contrast decay $\frac{2f}{5-f}$ (OR) and $\frac{2f}{3-f}$ (XOR) and double \texttt{Naor-Shamir}'s horizontal shift tolerance per unit area, but incur $16{\times}\text{--}64{\times}$ display expansion ($b \in \{4,8\}$) and collapse universally at $1.0^\circ$ rotation. Future work will measure physical display-to-camera fiducial registration and human transcription latency.
 
 \section*{Statements and Declarations}
-\textbf{Data and Code Availability:} All source code, unit tests, benchmark scripts, CSV logs, and plotting scripts are available in the project repository. \textbf{Author Contributions:} F. E. Mugiyono conceived the study, implemented the visual cryptography schemes and evaluation pipeline, analyzed the experimental metrics, and drafted the manuscript. \textbf{Funding and Conflicts of Interest:} No external funding was received, and the author declares no competing interests. \textbf{AI Tool Disclosure:} An AI coding assistant assisted with Python implementation, figure generation, and LaTeX formatting under author verification; all experimental measurements and cited references were independently verified.
+\textbf{Data and Code Availability:} All Python source code, unit tests, Round-1 benchmark scripts, CSV logs, and plotting scripts are maintained in the author's project repository (persistent release URL to be finalized upon repository publication; archive available upon request). \textbf{Author Contributions:} F. E. Mugiyono conceived the study, implemented the benchmark suite, analyzed the metrics, and wrote the manuscript. \textbf{Funding and Conflicts of Interest:} No external funding was received, and the author declares no competing interests. \textbf{AI Tool Disclosure:} An AI coding assistant supported Python implementation, figure formatting, and LaTeX revision under full author verification of all measurements and publisher-checked citations.
 
-\IEEEtriggeratref{6}
+\IEEEtriggeratref{8}
 \bibliographystyle{IEEEtran}
 \bibliography{IEEEabrv,references}
 
