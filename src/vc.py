@@ -2,6 +2,20 @@
 
 import secrets
 import numpy as np
+from PIL import Image
+
+# 6 balanced 2x2 subpixel patterns of Hamming weight 2 for Naor-Shamir (2, 2)
+_NS_PATTERNS = np.array(
+    [
+        [[1, 1], [0, 0]],
+        [[0, 0], [1, 1]],
+        [[1, 0], [1, 0]],
+        [[0, 1], [0, 1]],
+        [[1, 0], [0, 1]],
+        [[0, 1], [1, 0]],
+    ],
+    dtype=np.uint8,
+)
 
 # 6 balanced 2x2 subpixel patterns of Hamming weight 2 for Naor-Shamir (2, 2)
 _NS_PATTERNS = np.array(
@@ -116,3 +130,12 @@ def shift_share(share: np.ndarray, dx: int, dy: int = 0) -> np.ndarray:
     if src_x1 > src_x0 and src_y1 > src_y0:
         out[dst_y0:dst_y1, dst_x0:dst_x1] = share[src_y0:src_y1, src_x0:src_x1]
     return out
+
+
+def rotate_share(share: np.ndarray, angle_deg: float) -> np.ndarray:
+    """Rotate a binary share around its center using nearest-neighbor sampling and white fill."""
+    if angle_deg == 0.0:
+        return share
+    pil = Image.fromarray((share * 255).astype(np.uint8), mode="L")
+    rot = pil.rotate(angle_deg, resample=Image.Resampling.NEAREST, fillcolor=0)
+    return (np.asarray(rot, dtype=np.uint8) > 127).astype(np.uint8)

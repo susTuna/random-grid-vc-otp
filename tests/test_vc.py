@@ -3,13 +3,27 @@
 import numpy as np
 import pytest
 
-from src.metrics import black_ratio, relative_contrast, shannon_entropy, ssim_index
-from src.otp import generate_totp, recognize_otp_digits, render_otp_image
+from src.metrics import (
+    black_ratio,
+    clopper_pearson_ci,
+    relative_contrast,
+    shannon_entropy,
+    ssim_index,
+    wcag_luminance_ratio,
+)
+from src.otp import (
+    generate_totp,
+    recognize_otp_digits,
+    recognize_otp_threshold_nonoracle,
+    recognize_otp_with_margins,
+    render_otp_image,
+)
 from src.vc import (
     naor_shamir_2of2,
     rg_alg1,
     rg_alg2,
     rg_alg3,
+    rotate_share,
     shift_share,
     stack_or,
     stack_xor,
@@ -77,3 +91,32 @@ def test_block_scaling_improves_misalignment_tolerance() -> None:
     assert abs(c_b1) < 0.05
     assert c_b4 > 0.30
     assert recognize_otp_digits(stack_or(s1_b4, shift_share(s2_b4, dx=1))) == code
+
+
+def test_analytical_misaligned_contrast_decay_and_rotation() -> None:
+    code = "194826"
+    secret = render_otp_image(code)
+    s1, s2 = rg_alg1(secret, block_size=4)
+    # Overlap fraction f = (4 - 2) / 4 = 0.5 -> alpha_OR = 2/9 (~0.2222), alpha_XOR = 2/5 (=0.4000)
+    or_shifted = stack_or(s1, shift_share(s2, dx=2, dy=0))
+    xor_shifted = stack_xor(s1, shift_share(s2, dx=2, dy=0))
+    assert relative_contrast(secret, or_shifted) == pytest.approx(2.0 / 9.0, abs=0.03)
+    assert relative_contrast(secret, xor_shifted) == pytest.approx(2.0 / 5.0, abs=0.03)
+
+    rot_small = rotate_share(s2, 3.0)
+    assert rot_small.shape == s2.shape
+    assert relative_contrast(secret, stack_or(s1, rot_small)) < 0.15
+
+
+def test_margins_nonoracle_wcag_and_ci() -> None:
+    code = "287082"
+    secret = render_otp_image(code)
+    s1, s2 = rg_alg1(secret, block_size=1)
+    rec_xor = stack_xor(s1, s2)
+    pred, margins = recognize_otp_with_margins(rec_xor)
+    assert pred == code
+    assert min(margins) > 0.25
+    assert recognize_otp_threshold_nonoracle(rec_xor) == code
+    assert wcag_luminance_ratio(secret, rec_xor) == pytest.approx(21.0)
+    lo, hi = clopper_pearson_ci(200, 200)
+    assert lo > 0.98 and hi == pytest.approx(1.0)
