@@ -261,7 +261,9 @@ def plot_misalignment() -> None:
     ]
     angs = [0.0] + [float(r["angle_deg"]) for r in rot_sub]
     rot_zncc = [base16_zncc] + [float(r["zncc_otp_acc"]) * 100.0 for r in rot_sub]
-    ax2_top.plot(angs, rot_zncc, label=r"Rotation $\theta^\circ$ (ZNCC)", color=COLORS[3], marker="D", linewidth=1.3, markersize=3.8)
+    rot_nonor = [base16_nonor] + [float(r["nonoracle_otp_acc"]) * 100.0 for r in rot_sub]
+    ax2_top.plot(angs, rot_zncc, label=r"Rot. $\theta^\circ$ ZNCC", color=COLORS[3], marker="D", linewidth=1.3, markersize=3.8)
+    ax2_top.plot(angs, rot_nonor, label=r"Rot. $\theta^\circ$ Non-Oracle", color=COLORS[3], marker="D", linestyle="--", linewidth=1.1, markersize=3.2, alpha=0.85)
     ax2_top.set_xlabel(r"In-Plane Rotation $\theta$ (deg)", color=COLORS[3], fontsize=7.5)
     ax2_top.tick_params(axis="x", colors=COLORS[3], labelsize=7.0)
     ax2_top.set_xlim(-0.2, 3.2)
