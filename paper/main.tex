@@ -1,16 +1,15 @@
 \documentclass[conference]{IEEEtran}
 \IEEEoverridecommandlockouts
-% The preceding line is only needed to identify funding in the first footnote. If that is unneeded, please comment it out.
-%Template version as of 6/27/2024
 
 \usepackage{cite}
 \usepackage{amsmath,amssymb,amsfonts}
 \usepackage{algorithmic}
+\usepackage{booktabs}
 \usepackage{graphicx}
 \usepackage{textcomp}
+\usepackage{url}
 \usepackage{xcolor}
-\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
-    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+
 \begin{document}
 
 \title{Shoulder-Surfing and Screenshot-Resistant One-Time Password Display Using Random-Grid Visual Cryptography}
@@ -26,235 +25,162 @@ Jl. Ganesha 10, Bandung 40132, Indonesia \\
 \maketitle
 
 \begin{abstract}
-This document is a model and instructions for \LaTeX.
-This and the IEEEtran.cls file define the components of your paper [title, text, heads, etc.]. *CRITICAL: Do Not Use Symbols, Special Characters, Footnotes, 
-or Math in Paper Title or Abstract.
+One-time passwords (OTPs) displayed on shared terminals, public monitors, or compromised browsers remain exposed to shoulder-surfing, camera recording, and silent screen-capture malware. Visual cryptography protects sensitive displays by splitting an OTP bitmap into two random-noise shares across independent devices, yet classical Naor-Shamir schemes expand image area by 4x and suffer total contrast loss under single-pixel alignment jitter. This paper implements and evaluates a zero-expansion RFC 6238 TOTP display pipeline based on Kafri and Keren's (2, 2) random-grid visual cryptography with configurable macro-pixel block scaling. Experimental measurements across 30 TOTP samples against Naor-Shamir (2, 2) and Yang's probabilistic visual secret sharing demonstrate zero single-share leakage (entropy 0.9999 to 1.0000 bits/pixel, single-share SSIM within 0.002 of zero, and 5.6\% to 11.7\% random-chance single-share digit accuracy). Upon superposition, Random-Grid Algorithm 1 achieves 1x pixel expansion and 0.039 ms generation latency (14x faster than Naor-Shamir), delivering 0.500 relative contrast under optical OR-stacking and exact 1.000 contrast and SSIM under digital XOR-stacking with 100.0\% 6-digit OTP recognition. Moreover, 4x4 and 8x8 macro-pixel scaling sustains 100.0\% OTP recognition under 2-pixel and 4-pixel horizontal misalignments where unscaled grids drop to 0.0\%.
 \end{abstract}
 
 \begin{IEEEkeywords}
-component, formatting, style, styling, insert.
+Authentication, one-time password, random-grid visual cryptography, shoulder-surfing, visual secret sharing.
 \end{IEEEkeywords}
 
 \section{Introduction}
-This document is a model and instructions for \LaTeX.
-Please observe the conference page limits. For more information about how to become an IEEE Conference author or how to write your paper, please visit   IEEE Conference Author Center website: https://conferences.ieeeauthorcenter.ieee.org/.
+Time-Based One-Time Passwords (TOTP) standardized in RFC 6238~\cite{mraihi2011totp} protect online banking, enterprise dashboards, and identity providers against static password theft. When an authentication code is rendered as plaintext digits on a screen, however, any nearby observer, overhead camera, or screen-capture malware can steal the active 30-second token before the legitimate user submits it. Unlike keylogging attacks on typed secrets, passive screen observation captures the credential directly from display pixels without requiring keyboard hooks.
 
-\subsection{Maintaining the Integrity of the Specifications}
+Visual cryptography (VC), introduced by Naor and Shamir~\cite{naor1995visual}, splits a secret binary image into $n$ meaningless shares such that stacking any $k$ shares reveals the secret directly to human vision without cryptographic computation at the viewer. Applied to two-channel authentication~\cite{nyang2014keylogging,khedr2018visual}, a public terminal or browser displays Share~1 while a personal companion device (or transparent overlay) holds Share~2; capturing either screen alone reveals pure random noise.
 
-The IEEEtran class file is used to format your paper and style the text. All margins, 
-column widths, line spaces, and text fonts are prescribed; please do not 
-alter them. You may note peculiarities. For example, the head margin
-measures proportionately more than is customary. This measurement 
-and others are deliberate, using specifications that anticipate your paper 
-as one part of the entire proceedings, and not as an independent document. 
-Please do not revise any of the current designations.
+Classical $(2, 2)$ Naor-Shamir VC~\cite{naor1995visual} expands every pixel into a $2 \times 2$ subpixel block ($4\times$ area overhead), enlarging UI layouts and introducing subpixel generation cost. Random-grid visual cryptography, pioneered by Kafri and Keren~\cite{kafri1987encryption} and formalized by Shyu~\cite{shyu2007image}, achieves zero pixel expansion ($1\times$ area) by encoding secret pixels directly onto binary random grids. Nevertheless, both classical VC and random grids face a practical deployment obstacle: a $1$-pixel spatial misalignment during manual or camera-assisted overlay destroys pixel pairing and reduces contrast to zero.
 
-\section{Prepare Your Paper Before Styling}
-Before you begin to format your paper, first write and save the content as a 
-separate text file. Complete all content and organizational editing before 
-formatting. Please note sections \ref{AA} to \ref{FAT} below for more information on 
-proofreading, spelling and grammar.
+To quantify and overcome these trade-offs, we implement a complete RFC 6238 TOTP visual display and evaluation pipeline comparing Kafri-Keren Random-Grid Algorithms 1--3 (under both optical OR-stacking and digital XOR-stacking) against two baselines: Naor-Shamir $(2, 2)$ VC~\cite{naor1995visual} and Yang's zero-expansion Probabilistic Visual Secret Sharing (ProbVSS)~\cite{yang2004new}. We measure single-share secrecy (black density, Shannon entropy, SSIM~\cite{wang2004ssim}, and single-share digit accuracy), stacked reconstruction contrast and 6-digit recognition accuracy, generation latency, and spatial misalignment resilience across macro-pixel block sizes $b \in \{1, 2, 4, 8\}$.
 
-Keep your text and graphic files separate until after the text has been 
-formatted and styled. Do not number text heads---{\LaTeX} will do that 
-for you.
+\section{Background and Threat Model}
 
-\subsection{Abbreviations and Acronyms}\label{AA}
-Define abbreviations and acronyms the first time they are used in the text, 
-even after they have been defined in the abstract. Abbreviations such as 
-IEEE, SI, MKS, CGS, ac, dc, and rms do not have to be defined. Do not use 
-abbreviations in the title or heads unless they are unavoidable.
+\subsection{Related Work}
+Naor and Shamir~\cite{naor1995visual} established formal $(k, n)$ visual secret sharing using $2 \times 2$ subpixel expansion for $(2, 2)$ thresholds. To eliminate pixel expansion, Yang~\cite{yang2004new} proposed Probabilistic Visual Secret Sharing (ProbVSS), which randomly selects one column from the underlying basis matrices per secret pixel. Earlier, Kafri and Keren~\cite{kafri1987encryption} introduced three binary random-grid encryption algorithms requiring no codebook or pixel expansion, later generalized to $(n, n)$ and $(k, n)$ thresholds by Shyu~\cite{shyu2007image} and Chen and Tsao~\cite{chen2011threshold}. Weir and Yan~\cite{weir2010comprehensive} surveyed contrast, expansion, and alignment challenges across these families.
 
-\subsection{Units}
-\begin{itemize}
-\item Use either SI (MKS) or CGS as primary units. (SI units are encouraged.) English units may be used as secondary units (in parentheses). An exception would be the use of English units as identifiers in trade, such as ``3.5-inch disk drive''.
-\item Avoid combining SI and CGS units, such as current in amperes and magnetic field in oersteds. This often leads to confusion because equations do not balance dimensionally. If you must use mixed units, clearly state the units for each quantity that you use in an equation.
-\item Do not mix complete spellings and abbreviations of units: ``Wb/m\textsuperscript{2}'' or ``webers per square meter'', not ``webers/m\textsuperscript{2}''. Spell out units when they appear in text: ``. . . a few henries'', not ``. . . a few H''.
-\item Use a zero before decimal points: ``0.25'', not ``.25''. Use ``cm\textsuperscript{3}'', not ``cc''.)
-\end{itemize}
+Several authentication protocols apply visual sharing to defeat observation attacks. Nyang et al.~\cite{nyang2014keylogging} designed keylogging-resistant visual authentication protocols, Chavan et al.~\cite{chavan2014signature} explored contrast-enhanced visual shares for signature authentication, and Khedr~\cite{khedr2018visual} combined visual cryptography with two-factor authentication against shoulder-surfing and keylogging. This study complements protocol-level work by quantitatively benchmarking random-grid variants, probabilistic VC, and Naor-Shamir VC directly on rendered RFC 6238 TOTP bitmaps, including macro-pixel resilience under spatial misalignment.
 
-\subsection{Equations}
-Number equations consecutively. To make your 
-equations more compact, you may use the solidus (~/~), the exp function, or 
-appropriate exponents. Italicize Roman symbols for quantities and variables, 
-but not Greek symbols. Use a long dash rather than a hyphen for a minus 
-sign. Punctuate equations with commas or periods when they are part of a 
-sentence, as in:
+\subsection{Threat Model and Security Goals}
+We assume a two-channel display setup where Share~1 ($S_1$) is rendered on an untrusted or observable primary display (browser tab, kiosk, or ATM) and Share~2 ($S_2$) is held on the user's trusted personal device (smartphone screen or physical transparency). An adversary can photograph, video-record, or capture screenshots of $S_1$ (or $S_2$, but not both simultaneously). Because TOTP codes rotate every 30 seconds~\cite{mraihi2011totp}, capturing $S_1$ must reveal zero information about the active 6-digit code, while legitimate superposition of $S_1$ and $S_2$ must remain legible even under small alignment offsets.
+
+\section{System Design}
+
+\subsection{TOTP Generation and Bitmap Rendering}
+Following RFC 6238~\cite{mraihi2011totp}, the server and user device share a 160-bit secret key $K$ and compute the 6-digit token via HMAC-SHA1 over the 30-second time step counter $\lfloor t / 30 \rfloor$. Each 6-digit string is rendered into a binary matrix $M \in \{0, 1\}^{60 \times 180}$ ($0$ denoting white/transparent, $1$ denoting black/opaque) using a bold monospace typeface (\texttt{DejaVuSansMono-Bold}, 42 pt).
+
+\subsection{Visual Secret Sharing Constructions}
+All binary shares are generated using the operating system cryptographically secure pseudorandom number generator (\texttt{secrets.token\_bytes}) rather than non-cryptographic PRNGs. Given secret matrix $M$ and macro-pixel scale $b \in \{1, 2, 4, 8\}$, each scheme first generates a uniform random grid $R_1 \in \{0, 1\}^{60 \times 180}$ with $\Pr[R_1(y, x) = 1] = 0.5$, computes $R_2$ pixel-wise, and repeats each cell into a $b \times b$ display block:
+\begin{enumerate}
+    \item \emph{Kafri-Keren Random Grid Alg.~1 (\texttt{RG-Alg1}):} Sets $R_2 = R_1$ when $M = 0$ and $R_2 = 1 - R_1$ when $M = 1$~\cite{kafri1987encryption}. Under optical OR-stacking ($S_1 \lor S_2$), white regions have light transmittance $T(W) = 1/2$ and black regions have $T(B) = 0$; under digital XOR-stacking ($S_1 \oplus S_2$), $M$ is recovered identically ($T(W)=1, T(B)=0$).
+    \item \emph{Kafri-Keren Alg.~2 (\texttt{RG-Alg2}):} Sets $R_2 = R_1$ when $M = 0$ and draws an independent random bit $R_2 \sim \text{Bernoulli}(0.5)$ when $M = 1$, yielding $T(W) = 1/2, T(B) = 1/4$ under OR-stacking~\cite{kafri1987encryption,shyu2007image}.
+    \item \emph{Kafri-Keren Alg.~3 (\texttt{RG-Alg3}):} Draws an independent random bit for $R_2$ when $M = 0$ and sets $R_2 = 1 - R_1$ when $M = 1$, yielding $T(W) = 1/4, T(B) = 0$~\cite{kafri1987encryption,shyu2007image}.
+    \item \emph{Yang ProbVSS (\texttt{Yang-ProbVSS}):} Samples one column uniformly from Naor-Shamir's $(2, 2)$ basis matrices $S_0$ and $S_1$ per pixel with $1\times$ expansion~\cite{yang2004new}.
+    \item \emph{Naor-Shamir $(2, 2)$ (\texttt{Naor-Shamir}):} Expands each pixel into one of $\binom{4}{2} = 6$ balanced $2 \times 2$ subpixel blocks of Hamming weight 2, duplicating the block in $S_2$ for $M = 0$ and inverting it for $M = 1$ ($4\times$ area)~\cite{naor1995visual}.
+\end{enumerate}
+
+\subsection{Evaluation Metrics and Digit Recognizer}
+Following Shyu~\cite{shyu2007image}, we quantify perceptual contrast of a stacked image via relative contrast:
 \begin{equation}
-a+b=\gamma\label{eq}
+\alpha = \frac{T(W) - T(B)}{1 + T(B)},
 \end{equation}
+where $T(W)$ and $T(B)$ are mean transmittances $(1 - \text{pixel})$ over the true white and black regions of $M$. Theoretical values under OR-stacking are $\alpha = 0.50$ for \texttt{RG-Alg1}, \texttt{Yang-ProbVSS}, and \texttt{Naor-Shamir}, $\alpha = 0.20$ for \texttt{RG-Alg2}, and $\alpha = 0.25$ for \texttt{RG-Alg3}, while \texttt{RG-Alg1 (XOR)} achieves $\alpha = 1.00$.
 
-Be sure that the 
-symbols in your equation have been defined before or immediately following 
-the equation. Use ``\eqref{eq}'', not ``Eq.~\eqref{eq}'' or ``equation \eqref{eq}'', except at 
-the beginning of a sentence: ``Equation \eqref{eq} is . . .''
+Single-share randomness is evaluated using black pixel density, binary Shannon entropy $H(p)$, and Structural Similarity (SSIM)~\cite{wang2004ssim} with an $11 \times 11$ Gaussian window ($\sigma = 1.5$) against $M$. To evaluate automated readability without bias from brightness offsets, a zero-mean normalized cross-correlation (ZNCC) template recognizer downsamples each stacked image to logical $(60 \times 180)$ coordinates and matches each of the six monospace digit slots against reference templates `0'--`9'.
 
-\subsection{\LaTeX-Specific Advice}
+\section{Experimental Evaluation}
 
-Please use ``soft'' (e.g., \verb|\eqref{Eq}|) cross references instead
-of ``hard'' references (e.g., \verb|(1)|). That will make it possible
-to combine sections, add equations, or change the order of figures or
-citations without having to go through the file line by line.
+\subsection{Experimental Setup and Unit Verification}
+All experiments ran in Python 3.14.10 with NumPy 2.5.5 and Pillow 13.0.0 on a Linux x86\_64 host (Intel Core i5-10500T @ 2.30~GHz). Unit tests (\texttt{pytest}, 8/8 passing) verified the RFC 6238 Appendix~B test vector (`287082' at $T=59$), theoretical contrast targets, zero single-share SSIM leakage, exact XOR recovery, and shift tolerance. Quantitative benchmarks evaluated 30 distinct RFC 6238 6-digit TOTP codes per configuration.
 
-Please don't use the \verb|{eqnarray}| equation environment. Use
-\verb|{align}| or \verb|{IEEEeqnarray}| instead. The \verb|{eqnarray}|
-environment leaves unsightly spaces around relation symbols.
+\subsection{Visual Inspection and Single-Share Secrecy}
+Fig.~\ref{fig:demo} demonstrates visual output for the RFC 6238 test code `287082'. Neither Share~1 (Fig.~\ref{fig:demo}b) nor Share~2 (Fig.~\ref{fig:demo}c) exhibits any visible strokes, edges, or digit silhouettes. Superposing both shares via OR-stacking immediately reveals `287082' in \texttt{RG-Alg1} (Fig.~\ref{fig:demo}d) and with darker background in \texttt{RG-Alg3} (Fig.~\ref{fig:demo}f), whereas digital XOR-stacking restores the crisp original bitmap (Fig.~\ref{fig:demo}e).
 
-Please note that the \verb|{subequations}| environment in {\LaTeX}
-will increment the main equation counter even when there are no
-equation numbers displayed. If you forget that, you might write an
-article in which the equation numbers skip from (17) to (20), causing
-the copy editors to wonder if you've discovered a new method of
-counting.
+\begin{figure*}[t]
+\centerline{\includegraphics[width=\textwidth]{figures/fig_visual_demo.pdf}}
+\caption{Visual comparison on RFC 6238 TOTP code `287082' ($60 \times 180$ pixels, $b = 1$). Single shares (b, c) leak no visual structure; optical OR-stacking (d, f) and digital XOR-stacking (e) reconstruct the digits.}
+\label{fig:demo}
+\end{figure*}
 
-{\BibTeX} does not work by magic. It doesn't get the bibliographic
-data from thin air but from .bib files. If you use {\BibTeX} to produce a
-bibliography you must send the .bib files. 
+Table~\ref{tab:schemes} confirms these observations quantitatively across 30 TOTP codes. Every scheme produces single shares with black pixel density tightly centered at $0.4985\text{--}0.5010$, Shannon entropy $0.9999\text{--}1.0000\text{ bits/pixel}$, and single-share SSIM between $+0.0006$ and $+0.0018$. Attempting ZNCC digit recognition on a lone Share~1 screenshot yields $5.6\%\text{--}11.7\%$ per-digit accuracy, matching the $10\%$ random-guessing baseline over ten digits.
 
-{\LaTeX} can't read your mind. If you assign the same label to a
-subsubsection and a table, you might find that Table I has been cross
-referenced as Table IV-B3. 
+\subsection{Contrast, Expansion, and Throughput}
+Table~\ref{tab:schemes} and Fig.~\ref{fig:compare} compare reconstruction quality, pixel expansion, and generation speed. \texttt{RG-Alg1 (OR)} achieves $\alpha = 0.4996$ and $100.0\%$ exact 6-digit OTP recognition with $1\times$ pixel expansion, matching \texttt{Naor-Shamir (OR)} ($\alpha = 0.5000$, $100.0\%$) while avoiding its $4\times$ area overhead and generating shares $14\times$ faster ($0.039\text{ ms}$ vs.\ $0.542\text{ ms}$). Notice that for $(2, 2)$ thresholds, \texttt{Yang-ProbVSS (OR)} produces the same statistical distribution as \texttt{RG-Alg1 (OR)} ($\alpha = 0.4984$, SSIM $0.1661$ vs.\ $0.1671$). Meanwhile, \texttt{RG-Alg2 (OR)} exhibits the lowest contrast ($\alpha = 0.1993$, SSIM $0.0640$), causing 1 of 30 OTP sequences to misclassify ($96.7\%$ accuracy), whereas \texttt{RG-Alg3 (OR)} ($\alpha = 0.2516$) and \texttt{RG-Alg1 (XOR)} ($\alpha = 1.0000$, SSIM $1.0000$) achieve $100.0\%$ accuracy.
 
-{\LaTeX} does not have precognitive abilities. If you put a
-\verb|\label| command before the command that updates the counter it's
-supposed to be using, the label will pick up the last counter to be
-cross referenced instead. In particular, a \verb|\label| command
-should not go before the caption of a figure or a table.
-
-Do not use \verb|\nonumber| inside the \verb|{array}| environment. It
-will not stop equation numbers inside \verb|{array}| (there won't be
-any anyway) and it might stop a wanted equation number in the
-surrounding equation.
-
-\subsection{Some Common Mistakes}\label{SCM}
-\begin{itemize}
-\item The word ``data'' is plural, not singular.
-\item The subscript for the permeability of vacuum $\mu_{0}$, and other common scientific constants, is zero with subscript formatting, not a lowercase letter ``o''.
-\item In American English, commas, semicolons, periods, question and exclamation marks are located within quotation marks only when a complete thought or name is cited, such as a title or full quotation. When quotation marks are used, instead of a bold or italic typeface, to highlight a word or phrase, punctuation should appear outside of the quotation marks. A parenthetical phrase or statement at the end of a sentence is punctuated outside of the closing parenthesis (like this). (A parenthetical sentence is punctuated within the parentheses.)
-\item A graph within a graph is an ``inset'', not an ``insert''. The word alternatively is preferred to the word ``alternately'' (unless you really mean something that alternates).
-\item Do not use the word ``essentially'' to mean ``approximately'' or ``effectively''.
-\item In your paper title, if the words ``that uses'' can accurately replace the word ``using'', capitalize the ``u''; if not, keep using lower-cased.
-\item Be aware of the different meanings of the homophones ``affect'' and ``effect'', ``complement'' and ``compliment'', ``discreet'' and ``discrete'', ``principal'' and ``principle''.
-\item Do not confuse ``imply'' and ``infer''.
-\item The prefix ``non'' is not a word; it should be joined to the word it modifies, usually without a hyphen.
-\item There is no period after the ``et'' in the Latin abbreviation ``et al.''.
-\item The abbreviation ``i.e.'' means ``that is'', and the abbreviation ``e.g.'' means ``for example''.
-\end{itemize}
-An excellent style manual for science writers is \cite{b7}.
-
-\subsection{Authors and Affiliations}\label{AAA}
-\textbf{The class file is designed for, but not limited to, six authors.} A 
-minimum of one author is required for all conference articles. Author names 
-should be listed starting from left to right and then moving down to the 
-next line. This is the author sequence that will be used in future citations 
-and by indexing services. Names should not be listed in columns nor group by 
-affiliation. Please keep your affiliations as succinct as possible (for 
-example, do not differentiate among departments of the same organization).
-
-\subsection{Identify the Headings}\label{ITH}
-Headings, or heads, are organizational devices that guide the reader through 
-your paper. There are two types: component heads and text heads.
-
-Component heads identify the different components of your paper and are not 
-topically subordinate to each other. Examples include Acknowledgments and 
-References and, for these, the correct style to use is ``Heading 5''. Use 
-``figure caption'' for your Figure captions, and ``table head'' for your 
-table title. Run-in heads, such as ``Abstract'', will require you to apply a 
-style (in this case, italic) in addition to the style provided by the drop 
-down menu to differentiate the head from the text.
-
-Text heads organize the topics on a relational, hierarchical basis. For 
-example, the paper title is the primary text head because all subsequent 
-material relates and elaborates on this one topic. If there are two or more 
-sub-topics, the next level head (uppercase Roman numerals) should be used 
-and, conversely, if there are not at least two sub-topics, then no subheads 
-should be introduced.
-
-\subsection{Figures and Tables}\label{FAT}
-\paragraph{Positioning Figures and Tables} Place figures and tables at the top and 
-bottom of columns. Avoid placing them in the middle of columns. Large 
-figures and tables may span across both columns. Figure captions should be 
-below the figures; table heads should appear above the tables. Insert 
-figures and tables after they are cited in the text. Use the abbreviation 
-``Fig.~\ref{fig}'', even at the beginning of a sentence.
-
-\begin{table}[htbp]
-\caption{Table Type Styles}
-\begin{center}
-\begin{tabular}{|c|c|c|c|}
-\hline
-\textbf{Table}&\multicolumn{3}{|c|}{\textbf{Table Column Head}} \\
-\cline{2-4} 
-\textbf{Head} & \textbf{\textit{Table column subhead}}& \textbf{\textit{Subhead}}& \textbf{\textit{Subhead}} \\
-\hline
-copy& More table copy$^{\mathrm{a}}$& &  \\
-\hline
-\multicolumn{4}{l}{$^{\mathrm{a}}$Sample of a Table footnote.}
+\begin{table*}[t]
+\caption{Security, Contrast, Recognition Accuracy, and Latency Across Visual Cryptography Schemes (30 TOTP Samples, $b=1$)}
+\label{tab:schemes}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{4.2pt}
+\begin{tabular}{@{}lccccccccc@{}}
+\toprule
+Scheme & Exp. & $S_1$ Density & $S_1$ Entropy & $S_1$ SSIM & $S_1$ Digit Acc. & Contrast ($\alpha$) & Stacked SSIM & OTP Acc. & Time (ms) \\
+\midrule
+RG-Alg1 (XOR)     & $1\times$ & 0.5005 & 0.9999 & $+0.0013$ & 10.6\% & $1.0000 \pm 0.0000$ & $1.0000 \pm 0.0000$ & 100.0\% & $0.038 \pm 0.002$ \\
+RG-Alg1 (OR)      & $1\times$ & 0.5002 & 1.0000 & $+0.0018$ & 8.3\%  & $0.4996 \pm 0.0044$ & $0.1671 \pm 0.0106$ & 100.0\% & $0.039 \pm 0.002$ \\
+RG-Alg2 (OR)      & $1\times$ & 0.5002 & 1.0000 & $+0.0017$ & 11.7\% & $0.1993 \pm 0.0088$ & $0.0640 \pm 0.0061$ & 96.7\%  & $0.043 \pm 0.001$ \\
+RG-Alg3 (OR)      & $1\times$ & 0.4985 & 0.9999 & $+0.0006$ & 5.6\%  & $0.2516 \pm 0.0038$ & $0.0931 \pm 0.0071$ & 100.0\% & $0.046 \pm 0.002$ \\
+Yang-ProbVSS (OR) & $1\times$ & 0.5010 & 0.9999 & $+0.0007$ & 11.7\% & $0.4984 \pm 0.0058$ & $0.1661 \pm 0.0102$ & 100.0\% & $0.038 \pm 0.002$ \\
+Naor-Shamir (OR)  & $4\times$ & 0.5000 & 1.0000 & $+0.0008$ & 10.0\% & $0.5000 \pm 0.0000$ & $0.1572 \pm 0.0098$ & 100.0\% & $0.542 \pm 0.010$ \\
+\bottomrule
 \end{tabular}
-\label{tab1}
-\end{center}
-\end{table}
+\end{table*}
 
-\begin{figure}[htbp]
-\centerline{\includegraphics{fig1.png}}
-\caption{Example of a figure caption.}
-\label{fig}
+\begin{figure}[t]
+\centerline{\includegraphics[width=\columnwidth]{figures/fig_scheme_comparison.pdf}}
+\caption{Relative contrast ($\alpha$), stacked SSIM, and pixel expansion factor across six schemes ($b=1$). \texttt{RG-Alg1 (OR)} matches \texttt{Naor-Shamir} contrast at $1\times$ expansion, while \texttt{RG-Alg1 (XOR)} achieves exact $1.00$ reconstruction.}
+\label{fig:compare}
 \end{figure}
 
-Figure Labels: Use 8 point Times New Roman for Figure labels. Use words 
-rather than symbols or abbreviations when writing Figure axis labels to 
-avoid confusing the reader. As an example, write the quantity 
-``Magnetization'', or ``Magnetization, M'', not just ``M''. If including 
-units in the label, present them within parentheses. Do not label axes only 
-with units. In the example, write ``Magnetization (A/m)'' or ``Magnetization 
-\{A[m(1)]\}'', not just ``A/m''. Do not label axes with a ratio of 
-quantities and units. For example, write ``Temperature (K)'', not 
-``Temperature/K''.
+\subsection{Spatial Misalignment Resilience via Macro-Pixel Scaling}
+Table~\ref{tab:shift} and Fig.~\ref{fig:shift} quantify how horizontal misalignment ($\Delta x \in \{0, 1, 2, 3, 4\}\text{ px}$) degrades \texttt{RG-Alg1} across macro-pixel block sizes $b \in \{1, 2, 4, 8\}$. With unscaled grids ($b = 1$), a $1$-pixel horizontal offset collapses contrast from $0.4990$ to $0.0001$ (OR) and $1.0000$ to $0.0002$ (XOR), dropping 6-digit OTP accuracy from $100.0\%$ to $0.0\%$. Scaling cells to $b \times b$ display blocks makes contrast decay gradually as $(b - \Delta x) / b$:
+\begin{itemize}
+    \item At $b = 2$ ($120 \times 360\text{ px}$), $1\text{ px}$ shift retains $\alpha = 0.2208$ (OR) and $0.3987$ (XOR) with $100.0\%$ accuracy, collapsing at $\Delta x = 2\text{ px}$.
+    \item At $b = 4$ ($240 \times 720\text{ px}$), OR-stacking maintains $100.0\%$ accuracy up to $\Delta x = 2\text{ px}$ ($\alpha = 0.2203$) and $80.0\%$ at $\Delta x = 3\text{ px}$ ($\alpha = 0.1051$), while XOR-stacking achieves $100.0\%$ through $\Delta x = 3\text{ px}$.
+    \item At $b = 8$ ($480 \times 1440\text{ px}$), both OR-stacking ($\alpha = 0.2235$) and XOR-stacking ($\alpha = 0.4010$) preserve $100.0\%$ exact 6-digit OTP accuracy across the full $0\text{--}4\text{ px}$ shift range.
+\end{itemize}
 
-\section*{Acknowledgment}
+\begin{table}[t]
+\caption{Misalignment Impact on \texttt{RG-Alg1} Contrast and 6-Digit OTP Accuracy (30 Samples)}
+\label{tab:shift}
+\centering
+\scriptsize
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Block & Shift $\Delta x$ & OR $\alpha$ / Acc. & XOR $\alpha$ / Acc. \\
+\midrule
+$b=1$ & 0 px & 0.4990 / 100.0\% & 1.0000 / 100.0\% \\
+      & 1 px & 0.0001 / 0.0\%   & 0.0002 / 0.0\% \\
+\midrule
+$b=2$ & 1 px & 0.2208 / 100.0\% & 0.3987 / 100.0\% \\
+      & 2 px & 0.0018 / 0.0\%   & $-0.0003$ / 0.0\% \\
+\midrule
+$b=4$ & 1 px & 0.3532 / 100.0\% & 0.6670 / 100.0\% \\
+      & 2 px & 0.2203 / 100.0\% & 0.3984 / 100.0\% \\
+      & 3 px & 0.1051 / 80.0\%  & 0.1862 / 100.0\% \\
+      & 4 px & 0.0030 / 0.0\%   & $-0.0006$ / 0.0\% \\
+\midrule
+$b=8$ & 2 px & 0.3530 / 100.0\% & 0.6662 / 100.0\% \\
+      & 4 px & 0.2235 / 100.0\% & 0.4010 / 100.0\% \\
+\bottomrule
+\end{tabular}
+\end{table}
 
-The preferred spelling of the word ``acknowledgment'' in America is without 
-an ``e'' after the ``g''. Avoid the stilted expression ``one of us (R. B. 
-G.) thanks $\ldots$''. Instead, try ``R. B. G. thanks$\ldots$''. Put sponsor 
-acknowledgments in the unnumbered footnote on the first page.
+\begin{figure*}[t]
+\centerline{\includegraphics[width=\textwidth]{figures/fig_misalignment.pdf}}
+\caption{Relative contrast ($\alpha$) and 6-digit OTP recognition accuracy of \texttt{RG-Alg1 (OR)} under horizontal misalignment $\Delta x \in \{0..4\}\text{ px}$. Larger macro-pixel blocks trade screen size for robust tolerance to alignment jitter.}
+\label{fig:shift}
+\end{figure*}
 
-\section*{References}
+\section{Security Analysis and Limitations}
 
-Please number citations consecutively within brackets \cite{b1}. The 
-sentence punctuation follows the bracket \cite{b2}. Refer simply to the reference 
-number, as in \cite{b3}---do not use ``Ref. \cite{b3}'' or ``reference \cite{b3}'' except at 
-the beginning of a sentence: ``Reference \cite{b3} was the first $\ldots$''
+\subsection{Security Analysis}
+In \texttt{RG-Alg1}, \texttt{RG-Alg2}, \texttt{RG-Alg3}, and \texttt{Yang-ProbVSS}, $S_1$ is drawn directly from the OS CSPRNG independently of $M$, so any single screenshot of $S_1$ has $\Pr[S_1(y, x) = 1] = 0.5$ everywhere. For $S_2$, when $R_1$ is uniformly distributed and independent per pixel, $\Pr[R_2(y, x) = 1 \mid M(y, x) = 0] = \Pr[R_2(y, x) = 1 \mid M(y, x) = 1] = 0.5$ holds identically in all three Kafri-Keren algorithms~\cite{shyu2007image}. Thus, an adversary capturing either $S_1$ or $S_2$ alone gains zero information-theoretic advantage over random guessing—consistent with our empirical $5.6\%\text{--}11.7\%$ single-share recognition scores—provided neither share is reused across different TOTP intervals. Reusing $R_1$ across two distinct OTP images $M, M'$ would leak $M \oplus M'$, so fresh CSPRNG grids must be generated per 30-second window.
 
-Number footnotes separately in superscripts. Place the actual footnote at 
-the bottom of the column in which it was cited. Do not put footnotes in the 
-abstract or reference list. Use letters for table footnotes.
+\subsection{Limitations}
+Three practical limitations bound this evaluation:
+\begin{enumerate}
+    \item \emph{Synchronized Shared Secret Requirement:} In a two-device deployment, the user's trusted device must either share the server's TOTP seed to locally derive $S_2$ given $S_1$, or receive $S_2$ over an authenticated private channel distinct from the compromised display.
+    \item \emph{Idealized Pixel Superposition:} Our simulation models pure integer pixel translation without optical moir\'e interference, screen glare, perspective warp, or camera subpixel sampling that occur when photographing one display through a smartphone lens.
+    \item \emph{Two-Party Threshold:} Restricting shares to $(2, 2)$ means loss of either device prevents OTP recovery; extending to Chen and Tsao's $(k, n)$ random grids~\cite{chen2011threshold} would allow an offline paper backup card at the cost of lower contrast.
+\end{enumerate}
 
-Unless there are six authors or more give all authors' names; do not use 
-``et al.''. Papers that have not been published, even if they have been 
-submitted for publication, should be cited as ``unpublished'' \cite{b4}. Papers 
-that have been accepted for publication should be cited as ``in press'' \cite{b5}. 
-Capitalize only the first word in a paper title, except for proper nouns and 
-element symbols.
+\section{Conclusion}
+We implemented and evaluated a zero-expansion RFC 6238 TOTP display system using Kafri and Keren's random-grid visual cryptography against Naor-Shamir $(2, 2)$ and Yang's ProbVSS. Random-Grid Algorithm~1 eliminates Naor-Shamir's $4\times$ pixel expansion and runs $14\times$ faster while preserving $\alpha = 0.50$ contrast under OR-stacking ($1.00$ under XOR-stacking), zero single-share leakage, and $100.0\%$ 6-digit OTP accuracy. Furthermore, upscaling random grids into $4 \times 4$ or $8 \times 8$ macro-pixels prevents alignment collapse, maintaining $100.0\%$ recognition under multi-pixel spatial offsets.
 
-For papers published in translation journals, please give the English 
-citation first, followed by the original foreign-language citation \cite{b6}.
+\section*{Statements and Declarations}
+\textbf{Data and Code Availability:} All source code, unit tests, benchmark scripts, CSV logs, and plotting scripts are available in the project repository. \textbf{Author Contributions:} F. E. Mugiyono conceived the study, implemented the visual cryptography schemes and evaluation pipeline, analyzed the experimental metrics, and drafted the manuscript. \textbf{Funding and Conflicts of Interest:} No external funding was received, and the author declares no competing interests. \textbf{AI Tool Disclosure:} An AI coding assistant assisted with Python implementation, figure generation, and LaTeX formatting under author verification; all experimental measurements and cited references were independently verified.
 
-\begin{thebibliography}{00}
-\bibitem{b1} G. Eason, B. Noble, and I. N. Sneddon, ``On certain integrals of Lipschitz-Hankel type involving products of Bessel functions,'' Phil. Trans. Roy. Soc. London, vol. A247, pp. 529--551, April 1955.
-\bibitem{b2} J. Clerk Maxwell, A Treatise on Electricity and Magnetism, 3rd ed., vol. 2. Oxford: Clarendon, 1892, pp.68--73.
-\bibitem{b3} I. S. Jacobs and C. P. Bean, ``Fine particles, thin films and exchange anisotropy,'' in Magnetism, vol. III, G. T. Rado and H. Suhl, Eds. New York: Academic, 1963, pp. 271--350.
-\bibitem{b4} K. Elissa, ``Title of paper if known,'' unpublished.
-\bibitem{b5} R. Nicole, ``Title of paper with only first word capitalized,'' J. Name Stand. Abbrev., in press.
-\bibitem{b6} Y. Yorozu, M. Hirano, K. Oka, and Y. Tagawa, ``Electron spectroscopy studies on magneto-optical media and plastic substrate interface,'' IEEE Transl. J. Magn. Japan, vol. 2, pp. 740--741, August 1987 [Digests 9th Annual Conf. Magnetics Japan, p. 301, 1982].
-\bibitem{b7} M. Young, The Technical Writer's Handbook. Mill Valley, CA: University Science, 1989.
-\bibitem{b8} D. P. Kingma and M. Welling, ``Auto-encoding variational Bayes,'' 2013, arXiv:1312.6114. [Online]. Available: https://arxiv.org/abs/1312.6114
-\bibitem{b9} S. Liu, ``Wi-Fi Energy Detection Testbed (12MTC),'' 2023, gitHub repository. [Online]. Available: https://github.com/liustone99/Wi-Fi-Energy-Detection-Testbed-12MTC
-\bibitem{b10} ``Treatment episode data set: discharges (TEDS-D): concatenated, 2006 to 2009.'' U.S. Department of Health and Human Services, Substance Abuse and Mental Health Services Administration, Office of Applied Studies, August, 2013, DOI:10.3886/ICPSR30122.v2
-\bibitem{b11} K. Eves and J. Valasek, ``Adaptive control for singularly perturbed systems examples,'' Code Ocean, Aug. 2023. [Online]. Available: https://codeocean.com/capsule/4989235/tree
-\end{thebibliography}
-
-\vspace{12pt}
-\color{red}
-IEEE conference templates contain guidance text for composing and formatting conference papers. Please ensure that all template text is removed from your conference paper prior to submission to the conference. Failure to remove the template text from your paper may result in your paper not being published.
+\IEEEtriggeratref{6}
+\bibliographystyle{IEEEtran}
+\bibliography{IEEEabrv,references}
 
 \end{document}
