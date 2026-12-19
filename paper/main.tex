@@ -79,13 +79,13 @@ where $T(W)$ and $T(B)$ denote mean pixel transmittances $(1 - \text{pixel})$ ov
 For digit recognition, any $b>1$ or $2\times$-expanded grid is downsampled back to $(60 \times 180)$ by exact $b \times b$ (or $2b \times 2b$) box averaging. We deliberately compare two recognizers:
 \begin{enumerate}
     \item \emph{Oracle ZNCC Recognizer:} Evaluates zero-mean normalized cross-correlation over fixed ground-truth monospace glyph bounding boxes against noise-free `0'--`9' templates, recording exact 6-digit accuracy and the top-1 minus top-2 ZNCC discrimination margin. Because ZNCC divides out patch mean and standard deviation, it serves as a contrast-invariant matched-filter upper bound.
-    \item \emph{Non-Oracle Thresholded Recognizer:} Applies a $3 \times 3$ local box average followed by a fixed binary luminance threshold ($\ge 0.70$) without zero-mean variance amplification, and searches $\pm 3\text{ px}$ horizontally around nominal digit slots via raw binary template agreement. This exposes readability loss when low transmittance contrast or background darkness breaks fixed-threshold glyph segmentation.
+    \item \emph{Non-Oracle Thresholded Recognizer:} Applies a $3 \times 3$ local box average followed by a fixed binary ink-density (opacity) threshold ($\ge 0.70$, equivalent to normalized luminance $\le 0.30$) without zero-mean variance amplification, and searches $\pm 3\text{ px}$ horizontally around nominal digit slots via raw binary template agreement. This exposes readability loss when low transmittance contrast, symmetric gray shift background, or dark white-region noise breaks fixed-threshold glyph segmentation.
 \end{enumerate}
 
 \section{Experimental Evaluation}
 
 \subsection{Environment, Balanced Dataset, and Unit Verification}
-All benchmarks ran in Python~3.14.10 (NumPy~2.5.5, Pillow~13.0.0) on an Intel Core~i5-10500T @ 2.30~GHz Linux host. Automated tests (\texttt{pytest}, $10/10$ passing) verified the RFC~6238 Appendix~B test vector (`287082' at $T=59$), theoretical contrast targets, exact nonlinear misalignment decay, $S_1$/$S_2$ indistinguishability, rotation sensitivity, and WCAG/CI utilities. Quantitative benchmarks evaluated $N = 200$ consecutive RFC~6238 TOTP bitmaps ($1,200$ digits) generated from a fixed SHA-256-derived 20-byte test seed; digit frequencies spanned $106\text{--}132$ occurrences per digit (`0'--`9', expected $120$), confirming balanced coverage. Accuracy bounds use exact two-sided 95\% Clopper--Pearson binomial confidence intervals.
+All benchmarks ran in Python~3.14.10 (NumPy~2.5.5, Pillow~13.0.0) on an Intel Core~i5-10500T @ 2.30~GHz Linux host. Automated tests (\texttt{pytest}, $10/10$ passing) verified the RFC~6238 Appendix~B test vector (`287082' at $T=59$), theoretical contrast targets, exact nonlinear misalignment decay, $S_1$/$S_2$ indistinguishability, rotation sensitivity, and WCAG/CI utilities. Quantitative benchmarks evaluated $N = 200$ consecutive RFC~6238 TOTP bitmaps (1,200~digits) generated from a fixed SHA-256-derived 20-byte test seed; digit frequencies spanned $106\text{--}132$ occurrences per digit (`0'--`9', expected $120$), confirming balanced coverage. Accuracy bounds use exact two-sided 95\% Clopper--Pearson binomial confidence intervals.
 
 \subsection{Single-Share Secrecy on $S_1$ and Secret-Dependent $S_2$}
 Fig.~\ref{fig:demo} illustrates encoding on RFC~6238 test code `287082', and Table~\ref{tab:schemes} reports quantitative results across $N = 200$ bitmaps at $b = 1$. Prior work often audited only $S_1$, which is pure CSPRNG noise; here Table~\ref{tab:schemes} verifies that \emph{both} $S_1$ and secret-dependent $S_2$ remain statistically indistinguishable across all six schemes: pixel densities lie within $0.4997\text{--}0.5002$ ($\text{std} \le 0.0050$), entropies exceed $0.9999\text{ bits/pixel}$, single-share SSIM stays within $+0.0020 \pm 0.0040$ of zero, and digit recognition sits at the $10\%$ random baseline ($8.8\%\text{--}11.2\%$).
@@ -101,10 +101,10 @@ To verify scaled secrecy across $b \in \{1, 2, 4, 8\}$, we audited \texttt{RG-Al
 \subsection{Contrast, Recognizer Divergence, and Timing Decomposition}
 Table~\ref{tab:schemes} and Fig.~\ref{fig:compare} expose a critical methodological pitfall of contrast-normalized recognition. Under oracle ZNCC, all six schemes reach $100.0\%$ exact 6-digit accuracy ($95\%$ CI $[98.2\%, 100.0\%]$). However, ZNCC margins shrink sharply on lower-contrast schemes ($0.416$ for XOR and \texttt{Naor-Shamir}, $0.221$ for \texttt{RG-Alg1 (OR)} and \texttt{Yang-ProbVSS}, $0.137$ for \texttt{RG-Alg3}, and $0.092$ for \texttt{RG-Alg2}). Under the non-oracle luminance-thresholded recognizer, \texttt{RG-Alg1 (XOR/OR)}, \texttt{Yang-ProbVSS}, and \texttt{Naor-Shamir} remain $100.0\%$, whereas \texttt{RG-Alg2} ($\alpha = 0.2004$, spatially averaged WCAG $1.84{:}1$) drops to $47.5\%$ ($[40.4\%, 54.7\%]$) and \texttt{RG-Alg3} ($\alpha = 0.2500$, dense dark background $T(W)=0.25$) drops to $7.5\%$ ($[4.3\%, 12.1\%]$).
 
-Table~\ref{tab:latency} reports controlled generation runtimes ($50$ warmup iterations, $500$ timed calls via \texttt{time.perf\_counter\_ns()} covering pure share generation and macro-pixel upscaling). At $b = 1$, \texttt{RG-Alg1} ($0.0212\text{ ms}$ median) and \texttt{Yang-ProbVSS} ($0.0210\text{ ms}$) run $24\times$ faster than \texttt{Naor-Shamir} ($0.5160\text{ ms}$). Decomposing $b = 1$ overhead reveals two factors: drawing $1,350$ CSPRNG bytes for 1-bit random grids takes $0.0062\text{ ms}$ versus $0.0810\text{ ms}$ for modulo-6 rejection sampling ($21.6\text{ KB}$ peak buffer), while the remaining $\sim 0.435\text{ ms}$ in \texttt{Naor-Shamir} arises from 6-pattern indexing and $4\times$-area 4D reshaping in NumPy. At $b = 8$ ($64\times$ display area), array replication dominates runtime ($0.5135\text{ ms}$ for \texttt{RG-Alg1}, $2.4367\text{ ms}$ for \texttt{Naor-Shamir} at $256\times$). Practically, all schemes consume under $0.01\%$ of a $30,000\text{ ms}$ TOTP epoch, and \texttt{RG-Alg1 (OR)} matches \texttt{Yang-ProbVSS (OR)} identically in $(2,2)$ mode.
+Table~\ref{tab:latency} reports controlled generation runtimes ($50$ warmup iterations, $500$ timed calls via \texttt{time.perf\_counter\_ns()} covering pure share generation and macro-pixel upscaling). At $b = 1$, \texttt{RG-Alg1} ($0.0212\text{ ms}$ median) and \texttt{Yang-ProbVSS} ($0.0210\text{ ms}$) run $24\times$ faster than \texttt{Naor-Shamir} ($0.5160\text{ ms}$). Decomposing $b = 1$ overhead reveals two factors: drawing 1,350~CSPRNG bytes for 1-bit random grids takes $0.0062\text{ ms}$ versus $0.0810\text{ ms}$ for modulo-6 rejection sampling ($21.6\text{ KB}$ peak buffer), while the remaining $\sim 0.435\text{ ms}$ in \texttt{Naor-Shamir} arises from 6-pattern indexing and $4\times$-area 4D reshaping in NumPy. At $b = 8$ ($64\times$ display area), array replication dominates runtime ($0.5135\text{ ms}$ for \texttt{RG-Alg1}, $2.4367\text{ ms}$ for \texttt{Naor-Shamir} at $256\times$). Practically, all schemes consume under $0.01\%$ of a 30,000~ms TOTP epoch, and \texttt{RG-Alg1 (OR)} matches \texttt{Yang-ProbVSS (OR)} identically in $(2,2)$ mode.
 
 \begin{table*}[t]
-\caption{Secrecy on $S_1$ and $S_2$, Contrast, WCAG Ratio, and Dual Recognition Accuracy ($N=200$ Samples, $1,200$ Digits, $b=1$)}
+\caption{Secrecy on $S_1$ and $S_2$, Contrast, WCAG Ratio, and Dual Recognition Accuracy ($N=200$ Samples, 1,200 Digits, $b=1$; Density $0.4997\text{--}0.5002$, Entropy $\ge 0.9999$)}
 \label{tab:schemes}
 \centering
 \scriptsize
@@ -124,20 +124,20 @@ Naor-Shamir ($4\times$)   & $+0.0006\pm.0004$ & $+0.0006\pm.0003$ & 10.7\% / 10.
 \end{table*}
 
 \begin{table}[t]
-\caption{Controlled Share-Generation Latency (50 Warmup, 500 Repeats, ms)}
+\caption{Controlled Share-Generation Latency: Median and IQR (50 Warmup, 500 Repeats, ms)}
 \label{tab:latency}
 \centering
 \scriptsize
-\setlength{\tabcolsep}{4.0pt}
+\setlength{\tabcolsep}{2.6pt}
 \begin{tabular}{@{}lcccc@{}}
 \toprule
-Scheme & $b=1$ Med (IQR) & $b=2$ Med & $b=4$ Med & $b=8$ Med \\
+Scheme & $b=1$ & $b=2$ & $b=4$ & $b=8$ \\
 \midrule
-RG-Alg1       & 0.0212 (0.0005) & 0.0926 & 0.2088 & 0.5135 \\
-RG-Alg2       & 0.0258 (0.0006) & 0.0971 & 0.2132 & 0.5181 \\
-RG-Alg3       & 0.0275 (0.0007) & 0.0991 & 0.2155 & 0.5201 \\
-Yang-ProbVSS  & 0.0210 (0.0005) & 0.0951 & 0.2088 & 0.5137 \\
-Naor-Shamir   & 0.5160 (0.0187) & 0.7815 & 1.2062 & 2.4367 \\
+RG-Alg1       & 0.0212 (.0005) & 0.0926 (.0024) & 0.2088 (.0008) & 0.5135 (.0039) \\
+RG-Alg2       & 0.0258 (.0006) & 0.0971 (.0026) & 0.2132 (.0006) & 0.5181 (.0027) \\
+RG-Alg3       & 0.0275 (.0007) & 0.0991 (.0013) & 0.2155 (.0006) & 0.5201 (.0036) \\
+Yang-ProbVSS  & 0.0210 (.0005) & 0.0951 (.0004) & 0.2088 (.0009) & 0.5137 (.0031) \\
+Naor-Shamir   & 0.5160 (.0187) & 0.7815 (.0274) & 1.2062 (.0327) & 2.4367 (.0450) \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -159,7 +159,7 @@ At $f = 0.5$, (\ref{eq:decay}) predicts $\alpha_{\text{OR}} = 2/9 = 0.2222$ and 
 Table~\ref{tab:shift} and Fig.~\ref{fig:shift} evaluate equal display-area configurations under 1D horizontal shifts, 2D diagonal shifts ($\Delta x = \Delta y$), and in-plane rotations ($\theta^\circ$):
 \begin{itemize}
     \item \emph{Equal-Area Baseline Advantage:} Because \texttt{Naor-Shamir} invests $2 \times 2$ pixels in orthogonal subpixel states, its effective shift tolerance is half that of macro-pixel random grids at identical physical area. At $4\times$ area ($120 \times 360\text{ px}$), \texttt{Naor-Shamir} ($b_{\text{blk}}=1$) drops to $0.0\%$ at $\Delta x = 1\text{ px}$ ($\alpha = -0.0639$), whereas \texttt{RG-Alg1 (OR, $b=2$)} achieves $100.0\%$ ZNCC and $86.5\%$ non-oracle accuracy. At $16\times$ area ($240 \times 720\text{ px}$), \texttt{Naor-Shamir} collapses at $\Delta x = 2\text{ px}$ while \texttt{RG-Alg1} and \texttt{Yang-ProbVSS} ($b=4$) maintain $99.5\%$ ZNCC and $80.0\%\text{--}88.5\%$ non-oracle accuracy.
-    \item \emph{Area Cost and Recognizer Divergence:} Achieving $\Delta x = 4\text{ px}$ tolerance via $b = 8$ expands the rendered widget to $480 \times 1440\text{ px}$ ($64\times$ area), consuming $75\%$ of a $1920\text{ px}$ monitor and overflowing $1280\text{--}1366\text{ px}$ displays—without improving \emph{fractional} shift tolerance ($\Delta x / W$) if scaled to a fixed widget width. Furthermore, at $b=4, \Delta x = 3\text{ px}$ ($\alpha = 0.1064$, WCAG $1.53{:}1$), ZNCC reports $75.5\%$ whereas non-oracle accuracy falls to $19.5\%$; similarly, at $64\times$ area $\Delta x = 3\text{ px}$, \texttt{Naor-Shamir} reports $98.5\%$ ZNCC against $0.5\%$ non-oracle accuracy.
+    \item \emph{Area Cost and Recognizer Divergence:} Achieving $\Delta x = 4\text{ px}$ tolerance via $b = 8$ expands the rendered widget to $480 \times 1440\text{ px}$ ($64\times$ area), consuming $75\%$ of a $1920\text{ px}$ monitor and overflowing $1280\text{--}1366\text{ px}$ displays—without improving \emph{fractional} shift tolerance ($\Delta x / W$) if scaled to a fixed widget width. Furthermore, at $b=4, \Delta x = 3\text{ px}$ ($\alpha = 0.1064$, WCAG $1.53{:}1$), ZNCC reports $75.5\%$ whereas non-oracle accuracy falls to $19.5\%$; similarly, at $64\times$ area $\Delta x = 3\text{ px}$, \texttt{Naor-Shamir} reports $98.5\%$ ZNCC against $0.5\%$ non-oracle accuracy. Notably, because the non-oracle recognizer uses a fixed dark ink-density cutoff ($\ge 0.70$) tuned for OR black regions ($T(B)=0$), shifted XOR at $b=4, \Delta x=3\text{ px}$ ($T(B)=0.375$, ink density $0.625 < 0.70$) drops to $0.0\%$ despite higher $\alpha = 0.1814$ than OR.
     \item \emph{2D Quadratic Decay and Universal $1.0^\circ$ Rotation Cliff:} Simultaneous $(\Delta x, \Delta y)$ shifts reduce overlap quadratically: at $b=4$, $\Delta x=\Delta y=2\text{ px}$ yields $f=0.25$ ($\alpha = 0.1071$, ZNCC $86.0\%$, non-oracle $24.5\%$). Under in-plane rotation, outer-digit linear displacement scales as $\frac{W}{2}\sin\theta$ in pixels ($\approx 90b\sin\theta$), so logical-cell displacement $90\sin\theta$ is \emph{independent of $b$}. Across $b \in \{2, 4, 8\}$, \texttt{RG-Alg1 (OR)} maintains $100.0\%$ ZNCC ($\sim 90\%$ non-oracle) at $\theta = 0.5^\circ$ before collapsing abruptly to $0.0\%\text{--}1.5\%$ at $\theta = 1.0^\circ$.
 \end{itemize}
 
@@ -179,6 +179,8 @@ Naor-Shamir OR ($4\times$)      & $\Delta x=1\text{ px}$ & $-0.0639$ & 0.0\% & 0
 \midrule
 RG-Alg1 OR ($16\times, b=4$)    & $\Delta x=1\text{ px}$ & 0.3532 & 100.0\% & 99.5\% \\
 RG-Alg1 OR ($16\times, b=4$)    & $\Delta x=2\text{ px}$ & 0.2230 & 99.5\%  & 80.0\% \\
+Yang-ProbVSS OR ($16\times, b=4$)& $\Delta x=2\text{ px}$& 0.2223 & 99.5\%  & 88.5\% \\
+RG-Alg1 XOR ($16\times, b=4$)   & $\Delta x=2\text{ px}$ & 0.3996 & 100.0\% & 81.5\% \\
 RG-Alg1 OR ($16\times, b=4$)    & $\Delta x=3\text{ px}$ & 0.1064 & 75.5\%  & 19.5\% \\
 RG-Alg1 XOR ($16\times, b=4$)   & $\Delta x=3\text{ px}$ & 0.1814 & 100.0\% & 0.0\% \\
 Naor-Shamir OR ($16\times$)     & $\Delta x=2\text{ px}$ & $-0.0637$ & 0.0\% & 0.0\% \\
@@ -216,13 +218,13 @@ Human end-users, kiosk operators, and security engineers bear distinct costs und
 \end{enumerate}
 
 \subsection{Study Boundaries}
-Three boundaries constrain interpretation: (1)~all results derive from software simulation on noiseless binary pixel grids without physical display-to-camera moir\'e interference, glare, perspective warp, or subpixel sampling; (2)~machine ZNCC and non-oracle threshold matching bound automated readability but do not replace human-subject reading-time trials within $30\text{ s}$ windows; and (3)~\texttt{RG-Alg1 (OR)} exhibits identical $(2,2)$ behavior to \texttt{Yang-ProbVSS}, whereas $(k,n)$ threshold tradeoffs~\cite{chen2011threshold} remain untested.
+Three boundaries constrain interpretation: (1)~all results derive from software simulation on noiseless binary pixel grids without physical display-to-camera moir\'e interference, glare, perspective warp, or subpixel sampling; (2)~machine ZNCC and non-oracle threshold matching (which still rely on exact $b \times b$ downsampling and $\pm 3\text{ px}$ nominal slot bounds rather than a grid-blind external OCR engine) bound automated readability but do not replace human-subject reading-time trials within $30\text{ s}$ windows; and (3)~\texttt{RG-Alg1 (OR)} exhibits identical $(2,2)$ behavior to \texttt{Yang-ProbVSS}, whereas $(k,n)$ threshold tradeoffs~\cite{chen2011threshold} remain untested.
 
 \section{Conclusion}
 This study benchmarked Kafri--Keren random-grid algorithms, Yang's ProbVSS, and Naor--Shamir $(2,2)$ on $N = 200$ simulated RFC~6238 TOTP bitmaps. Across both Share~1 and Share~2, all schemes preserve computational randomness ($8.8\%\text{--}11.2\%$ single-share digit accuracy), with \texttt{RG-Alg1 (OR)} matching \texttt{Yang-ProbVSS} at $1\times$ logical expansion and $0.021\text{ ms}$ latency versus $0.516\text{ ms}$ for \texttt{Naor-Shamir}. Comparing oracle ZNCC against a non-oracle thresholded recognizer reveals that ZNCC hides contrast collapse below $\alpha \approx 0.25$. Under macro-pixel scaling, random grids follow exact nonlinear contrast decay $\frac{2f}{5-f}$ (OR) and $\frac{2f}{3-f}$ (XOR) and double \texttt{Naor-Shamir}'s horizontal shift tolerance per unit area, but incur $16{\times}\text{--}64{\times}$ display expansion ($b \in \{4,8\}$) and collapse universally at $1.0^\circ$ rotation. Future work will measure physical display-to-camera fiducial registration and human transcription latency.
 
 \section*{Statements and Declarations}
-\textbf{Data and Code Availability:} All Python source code, unit tests, Round-1 benchmark scripts, CSV logs, and plotting scripts are publicly available at \url{https://github.com/susTuna/random-grid-vc-otp}. \textbf{Author Contributions:} F. E. Mugiyono conceived the study, implemented the benchmark suite, analyzed the metrics, and wrote the manuscript. \textbf{Funding and Conflicts of Interest:} No external funding was received, and the author declares no competing interests. \textbf{AI Tool Disclosure:} An AI coding assistant supported Python implementation, figure formatting, and LaTeX revision under full author verification of all measurements and publisher-checked citations.
+\textbf{Data and Code Availability:} All Python source code, unit tests, benchmark scripts, CSV logs, and plotting scripts are publicly available at \url{https://github.com/susTuna/random-grid-vc-otp}. \textbf{Author Contributions:} F. E. Mugiyono conceived the study, implemented the benchmark suite, analyzed the metrics, and wrote the manuscript. \textbf{Funding and Conflicts of Interest:} No external funding was received, and the author declares no competing interests. \textbf{AI Tool Disclosure:} An AI coding assistant supported Python implementation, figure formatting, and LaTeX revision under full author verification of all measurements and publisher-checked citations.
 
 \IEEEtriggeratref{8}
 \bibliographystyle{IEEEtran}
